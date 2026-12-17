@@ -52,6 +52,19 @@ export const matchesDestQuery = (node: MapNode, q: string, locations: Location[]
   return node.type === 'ENTRANCE' && ENTRANCE_TERMS.some(term => term.includes(q));
 };
 
+// Số tầng thật đọc từ tên tầng trong cây vị trí: "Tầng 3" → 3, "Tầng trệt"/"Tầng G" → 0,
+// "Tầng hầm 1"/"Hầm 2"/"B1" → -1/-2. Không đọc được thì null.
+// KHÔNG dùng id sơ đồ để so cao thấp: id theo thứ tự TẠO, nên xoá rồi tạo lại sơ đồ một tầng
+// là nó nhảy lên đứng sau các tầng trên, hướng dẫn "lên" thành "xuống".
+export const floorLevel = (name: string | null | undefined): number | null => {
+  if (!name) return null;
+  const s = normalize(name).trim();
+  const num = s.match(/\d+/);
+  if (/\bham\b/.test(s) || /^b\d+$/.test(s.replace(/^tang\s*/, ''))) return -(num ? Number(num[0]) : 1);
+  if (/\btret\b/.test(s) || /^(tang\s*)?g$/.test(s)) return 0;
+  return num ? Number(num[0]) : null;
+};
+
 export const floorName = (floorId: number, floors: MapFloor[], locations: Location[]): string => {
   const floor = floors.find(f => f?.id === floorId);
   if (!floor) return `Tầng #${floorId}`;
@@ -186,13 +199,47 @@ export const buildSteps = (
     return null;
   };
 
+  // Thang máy/thang bộ đi qua nhiều tầng là một chuỗi node liên tiếp, mỗi node một tầng
+  // (vd. T3 → T2 → T1). Trả về vị trí node CUỐI chuỗi — tầng người dùng thật sự bước ra.
+  // Không gộp thì hướng dẫn ghi "Đi thang máy lên Tầng 2" cho chuyến lên Tầng 3, rồi
+  // "Ra khỏi thang máy" ở mỗi tầng đi ngang qua.
+  const verticalEnd = (i: number): number => {
+    let k = i;
+    while (k + 1 < path.length && path[k + 1].floorId !== path[k].floorId) k++;
+    return k;
+  };
+  const verticalText = (from: MapNode, toFloorId: number): string => {
+    const target = fn(toFloorId);
+    const fromLevel = floorLevel(fn(from.floorId));
+    const toLevel = floorLevel(target);
+    // Không biết chắc tầng nào cao hơn thì không nói lên/xuống — nói sai còn tệ hơn không nói.
+    if (fromLevel === null || toLevel === null || fromLevel === toLevel) {
+      return from.type === 'STAIRS' ? `Đi cầu thang đến ${target}` : `Đi thang máy đến ${target}`;
+    }
+    const up = toLevel > fromLevel;
+    return from.type === 'STAIRS'
+      ? (up ? `Đi lên cầu thang sang ${target}` : `Đi xuống cầu thang sang ${target}`)
+      : (up ? `Đi thang máy lên ${target}` : `Đi thang máy xuống ${target}`);
+  };
+
   steps.push({ node: path[0], icon: '📍', text: `Bắt đầu tại ${nm(path[0]) ?? 'điểm xuất phát'}` });
 
   let needStraight = true;
   let startIdx = 1;
 
   const startType = path[0].type;
-  const isExitableStart = (startType === 'ROOM' || startType === 'DEPARTMENT'
+  // Đứng ngay tại thang máy/thang bộ và việc đầu tiên là đổi tầng: phải nói rõ lên/xuống
+  // tầng nào. Trước đây bỏ qua bước này nên hướng dẫn nhảy thẳng sang tầng đích — người
+  // dùng đứng ở Tầng 3 đọc như thể mình đang ở Tầng 1.
+  if ((startType === 'ELEVATOR' || startType === 'STAIRS') && path.length > 1
+      && path[1].floorId !== path[0].floorId) {
+    const k = verticalEnd(0);
+    steps.push({ node: path[0], icon: startType === 'STAIRS' ? '🪜' : '🛗', text: verticalText(path[0], path[k].floorId) });
+    // Vòng lặp bắt đầu tại node cuối chuỗi: prev khác tầng nên sinh đúng "Ra khỏi …".
+    startIdx = k;
+  }
+
+  const isExitableStart = startIdx === 1 && (startType === 'ROOM' || startType === 'DEPARTMENT'
     || startType === 'ELEVATOR' || startType === 'STAIRS')
     && path.length > 2 && path[1].type === 'JUNCTION';
   if (isExitableStart) {
@@ -294,22 +341,20 @@ export const buildSteps = (
     }
     skipNextJunction = false;
 
-    if (curr.type === 'STAIRS') {
+    if (curr.type === 'STAIRS' || curr.type === 'ELEVATOR') {
       addStraight(prev, curr);
-      const goingUp = next.floorId > curr.floorId;
-      const stairText = nextFloor
-        ? (goingUp ? `Đi lên cầu thang sang ${nextFloor}` : `Đi xuống cầu thang sang ${nextFloor}`)
-        : `Đi qua cầu thang${n ? ` ${n}` : ''}`;
-      steps.push({ node: curr, icon: '🪜', text: stairText });
-      needStraight = true; continue;
-    }
-    if (curr.type === 'ELEVATOR') {
-      addStraight(prev, curr);
-      const goingUp = next.floorId > curr.floorId;
-      const elevText = nextFloor
-        ? (goingUp ? `Đi thang máy lên ${nextFloor}` : `Đi thang máy xuống ${nextFloor}`)
-        : `Vào thang máy${n ? ` ${n}` : ''}`;
-      steps.push({ node: curr, icon: '🛗', text: elevText });
+      const isStairs = curr.type === 'STAIRS';
+      if (nextFloor) {
+        const k = verticalEnd(i);
+        steps.push({ node: curr, icon: isStairs ? '🪜' : '🛗', text: verticalText(curr, path[k].floorId) });
+        // Bỏ qua các tầng đi ngang qua: lượt kế tiếp xử lý node cuối chuỗi (→ "Ra khỏi …").
+        i = k - 1;
+      } else {
+        steps.push({
+          node: curr, icon: isStairs ? '🪜' : '🛗',
+          text: isStairs ? `Đi qua cầu thang${n ? ` ${n}` : ''}` : `Vào thang máy${n ? ` ${n}` : ''}`,
+        });
+      }
       needStraight = true; continue;
     }
     if (curr.type === 'ENTRANCE') {
