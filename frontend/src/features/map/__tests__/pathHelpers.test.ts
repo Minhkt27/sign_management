@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildSteps, matchesDestQuery, destLabel, normalize } from '../utils/pathHelpers';
+import { buildSteps, matchesDestQuery, destLabel, normalize, floorLevel } from '../utils/pathHelpers';
 import type { MapNode, MapFloor, MapFloorData, Location } from '@/shared/types';
 
 // --- Helpers ---
@@ -28,9 +28,9 @@ const LOCATIONS: Location[] = [
 // ─────────────────────────────────────────────────────────────────────────────
 // Scenario 1: user bắt đầu TẠI thang máy → Phòng 120 (tầng 2)
 //
-// Đây là trường hợp user đứng ngay thang máy nên KHÔNG có bước
-// "Đi thang máy lên Tầng 2" — xem Scenario 4 để thấy cách đúng khi
-// thang máy nằm giữa lộ trình.
+// Đứng ngay thang máy vẫn phải nói rõ lên tầng nào. Trước đây bỏ bước này, hướng dẫn
+// nhảy thẳng sang tầng đích nên người dùng tưởng mình đang đứng ở tầng đó (báo lỗi thật:
+// chọn thang máy Tầng 3 làm điểm xuất phát mà hướng dẫn như thể bắt đầu ở Tầng 1).
 // ─────────────────────────────────────────────────────────────────────────────
 describe('Scenario 1 — bắt đầu tại Thang máy số 3, đến Phòng 120 (tầng 2)', () => {
   const elev1 = mkNode({ id: 1, type: 'ELEVATOR', floorId: 1, x: 0.5, y: 0.5, label: 'Thang máy số 3' });
@@ -53,8 +53,10 @@ describe('Scenario 1 — bắt đầu tại Thang máy số 3, đến Phòng 120
     expect(steps[0].text).toBe('Bắt đầu tại Thang máy số 3');
   });
 
-  it('bước kế: Ra khỏi thang máy (vì bắt đầu ở thang máy)', () => {
-    expect(steps[1].text).toContain('Ra khỏi thang máy');
+  it('bước kế: Đi thang máy lên Tầng 2, rồi mới Ra khỏi thang máy', () => {
+    expect(steps[1].icon).toBe('🛗');
+    expect(steps[1].text).toBe('Đi thang máy lên Tầng 2');
+    expect(steps[2].text).toBe('Ra khỏi thang máy');
   });
 
   it('có bước rẽ phải', () => {
@@ -86,7 +88,101 @@ describe('Scenario 1 — bắt đầu tại Thang máy số 3, đến Phòng 120
   });
 
   it('số lượng bước — đủ cả đoạn đường trước ngã rẽ cuối (không bị bỏ sót)', () => {
-    expect(steps).toHaveLength(7);
+    expect(steps).toHaveLength(8);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Thang máy đi qua nhiều tầng (dữ liệu Hoằng Hóa có 3 tầng): lộ trình chứa một chuỗi node
+// thang máy liên tiếp T3 → T2 → T1. Phải nói đúng tầng ĐÍCH và chỉ "Ra khỏi" một lần.
+// ─────────────────────────────────────────────────────────────────────────────
+describe('Thang máy đi qua nhiều tầng', () => {
+  const FLOOR_3 = mkFloor(3, 12);
+  const FLOORS3 = [FLOOR_1, FLOOR_2, FLOOR_3];
+  const LOCS3: Location[] = [...LOCATIONS, { id: 12, name: 'Tầng 3', parentId: null }];
+
+  const e3 = mkNode({ id: 3, type: 'ELEVATOR', floorId: 3, x: 0.5, y: 0.5, label: 'Thang máy số 2' });
+  const e2 = mkNode({ id: 2, type: 'ELEVATOR', floorId: 2, x: 0.5, y: 0.5, label: 'Thang máy số 2' });
+  const e1 = mkNode({ id: 1, type: 'ELEVATOR', floorId: 1, x: 0.5, y: 0.5, label: 'Thang máy số 2' });
+  const j1 = mkNode({ id: 10, type: 'JUNCTION', floorId: 1, x: 0.5, y: 0.6 });
+  const j2 = mkNode({ id: 11, type: 'JUNCTION', floorId: 1, x: 0.8, y: 0.6 });
+  const room = mkNode({ id: 12, type: 'ROOM', floorId: 1, x: 0.8, y: 0.7, label: 'Phòng 118' });
+  const allFloorData: MapFloorData[] = [
+    { floor: FLOOR_1, nodes: [e1, j1, j2, room], edges: [] },
+    { floor: FLOOR_2, nodes: [e2], edges: [] },
+    { floor: FLOOR_3, nodes: [e3], edges: [] },
+  ];
+
+  it('bắt đầu tại thang máy Tầng 3: nói xuống Tầng 1, ra khỏi thang đúng 1 lần', () => {
+    const steps = buildSteps([e3, e2, e1, j1, j2, room], allFloorData, LOCS3, FLOORS3);
+    expect(steps[0].text).toBe('Bắt đầu tại Thang máy số 2');
+    expect(steps[1].text).toBe('Đi thang máy xuống Tầng 1');
+    expect(steps[2].text).toBe('Ra khỏi thang máy');
+    expect(steps.filter(s => s.text === 'Ra khỏi thang máy')).toHaveLength(1);
+    expect(steps.some(s => s.text.includes('Tầng 2'))).toBe(false);
+    expect(steps[steps.length - 1].sub).toBe('Phòng 118');
+  });
+
+  it('thang máy giữa lộ trình từ Tầng 1 lên Tầng 3: nói lên Tầng 3, không phải Tầng 2', () => {
+    const j3 = mkNode({ id: 20, type: 'JUNCTION', floorId: 3, x: 0.5, y: 0.6 });
+    const r3 = mkNode({ id: 21, type: 'ROOM', floorId: 3, x: 0.5, y: 0.9, label: 'Phòng 301' });
+    const data: MapFloorData[] = [
+      allFloorData[0], allFloorData[1],
+      { floor: FLOOR_3, nodes: [e3, j3, r3], edges: [] },
+    ];
+    const steps = buildSteps([j1, e1, e2, e3, j3, r3], data, LOCS3, FLOORS3);
+    const elev = steps.filter(s => s.icon === '🛗');
+    expect(elev.map(s => s.text)).toEqual(['Đi thang máy lên Tầng 3', 'Ra khỏi thang máy']);
+    expect(steps[steps.length - 1].sub).toBe('Phòng 301');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Lên hay xuống phải theo SỐ TẦNG, không theo id sơ đồ (id tăng theo thứ tự tạo).
+// ─────────────────────────────────────────────────────────────────────────────
+describe('floorLevel — đọc số tầng từ tên', () => {
+  it.each([
+    ['Tầng 1', 1], ['Tầng 3', 3], ['Tầng 10', 10], ['Lầu 2', 2],
+    ['Tầng trệt', 0], ['Tầng G', 0],
+    ['Tầng hầm 1', -1], ['Hầm 2', -2], ['Tầng hầm', -1], ['B1', -1], ['Tầng B2', -2],
+  ])('%s → %d', (name, level) => {
+    expect(floorLevel(name)).toBe(level);
+  });
+
+  it.each(['Tầng lửng', '', null, undefined])('không đọc được: %s → null', name => {
+    expect(floorLevel(name)).toBeNull();
+  });
+});
+
+describe('Lên/xuống theo số tầng thật', () => {
+  const eA = (floorId: number) => mkNode({ id: floorId * 100, type: 'ELEVATOR', floorId, x: 0.5, y: 0.5 });
+  const room = (floorId: number) => mkNode({ id: floorId * 100 + 1, type: 'ROOM', floorId, x: 0.5, y: 0.9, label: 'Phòng X' });
+  const run = (fromFloor: MapFloor, toFloor: MapFloor, locs: Location[]) => {
+    const path = [eA(fromFloor.id), eA(toFloor.id), room(toFloor.id)];
+    const data: MapFloorData[] = [
+      { floor: fromFloor, nodes: [path[0]], edges: [] },
+      { floor: toFloor, nodes: [path[1], path[2]], edges: [] },
+    ];
+    return buildSteps(path, data, locs, [fromFloor, toFloor])[1].text;
+  };
+
+  it('sơ đồ Tầng 2 tạo SAU Tầng 3 (id lớn hơn) vẫn ghi đúng "lên Tầng 3"', () => {
+    const t3 = mkFloor(5, 53), t2 = mkFloor(9, 52); // Tầng 2 bị xoá rồi tạo lại → id 9
+    const locs: Location[] = [{ id: 52, name: 'Tầng 2', parentId: null }, { id: 53, name: 'Tầng 3', parentId: null }];
+    expect(run(t2, t3, locs)).toBe('Đi thang máy lên Tầng 3');
+    expect(run(t3, t2, locs)).toBe('Đi thang máy xuống Tầng 2');
+  });
+
+  it('tầng hầm thấp hơn tầng trệt', () => {
+    const g = mkFloor(1, 60), b1 = mkFloor(2, 61);
+    const locs: Location[] = [{ id: 60, name: 'Tầng trệt', parentId: null }, { id: 61, name: 'Tầng hầm 1', parentId: null }];
+    expect(run(g, b1, locs)).toBe('Đi thang máy xuống Tầng hầm 1');
+  });
+
+  it('tên tầng không có số: không đoán lên/xuống', () => {
+    const a = mkFloor(1, 70), b = mkFloor(2, 71);
+    const locs: Location[] = [{ id: 70, name: 'Tầng 1', parentId: null }, { id: 71, name: 'Tầng lửng', parentId: null }];
+    expect(run(a, b, locs)).toBe('Đi thang máy đến Tầng lửng');
   });
 });
 
