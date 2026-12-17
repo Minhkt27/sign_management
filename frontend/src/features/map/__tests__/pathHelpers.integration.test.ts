@@ -109,7 +109,7 @@ describe('Real data integration — thang máy số 3 → phòng bệnh 120', ()
   });
 
   it('bắt đầu tại thang máy số 3', () => {
-    expect(steps[0].text).toBe('Bắt đầu tại thang máy số 3');
+    expect(steps[0].text).toMatch(/^Bắt đầu tại thang máy số 3 \(.+\)$/);
     expect(steps[0].icon).toBe('📍');
   });
 
