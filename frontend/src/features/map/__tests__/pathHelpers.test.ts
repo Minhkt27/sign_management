@@ -50,13 +50,13 @@ describe('Scenario 1 — bắt đầu tại Thang máy số 3, đến Phòng 120
 
   it('bước đầu: Bắt đầu tại Thang máy số 3', () => {
     expect(steps[0].icon).toBe('📍');
-    expect(steps[0].text).toBe('Bắt đầu tại Thang máy số 3');
+    expect(steps[0].text).toBe('Bắt đầu tại Thang máy số 3 (Tầng 1)');
   });
 
-  it('bước kế: Đi thang máy lên Tầng 2, rồi mới Ra khỏi thang máy', () => {
+  it('bước kế: Đi Thang máy số 3 lên Tầng 2, rồi mới Ra khỏi thang ở Tầng 2', () => {
     expect(steps[1].icon).toBe('🛗');
-    expect(steps[1].text).toBe('Đi thang máy lên Tầng 2');
-    expect(steps[2].text).toBe('Ra khỏi thang máy');
+    expect(steps[1].text).toBe('Đi Thang máy số 3 lên Tầng 2');
+    expect(steps[2].text).toBe('Ra khỏi Thang máy số 3 ở Tầng 2');
   });
 
   it('có bước rẽ phải', () => {
@@ -81,7 +81,7 @@ describe('Scenario 1 — bắt đầu tại Thang máy số 3, đến Phòng 120
     // Trước đây bước ra khỏi thang máy tự gắn hướng rẽ (tính từ vector chéo tầng, vô nghĩa)
     // rồi bỏ qua luôn ngã rẽ kế tiếp. Với dữ liệu này, lượt rẽ trái THẬT tại junc3
     // (0.5,0.3 → 0.3,0.3) vì thế biến mất khỏi hướng dẫn. Giờ nó phải có mặt.
-    const idxExit = steps.findIndex(s => s.text === 'Ra khỏi thang máy');
+    const idxExit = steps.findIndex(s => s.text === 'Ra khỏi Thang máy số 3 ở Tầng 2');
     const idxLeft = steps.findIndex(s => /rẽ sang trái/i.test(s.text));
     expect(idxExit).toBeGreaterThan(0);
     expect(idxLeft).toBe(idxExit + 1);
@@ -115,10 +115,10 @@ describe('Thang máy đi qua nhiều tầng', () => {
 
   it('bắt đầu tại thang máy Tầng 3: nói xuống Tầng 1, ra khỏi thang đúng 1 lần', () => {
     const steps = buildSteps([e3, e2, e1, j1, j2, room], allFloorData, LOCS3, FLOORS3);
-    expect(steps[0].text).toBe('Bắt đầu tại Thang máy số 2');
-    expect(steps[1].text).toBe('Đi thang máy xuống Tầng 1');
-    expect(steps[2].text).toBe('Ra khỏi thang máy');
-    expect(steps.filter(s => s.text === 'Ra khỏi thang máy')).toHaveLength(1);
+    expect(steps[0].text).toBe('Bắt đầu tại Thang máy số 2 (Tầng 3)');
+    expect(steps[1].text).toBe('Đi Thang máy số 2 xuống Tầng 1');
+    expect(steps[2].text).toBe('Ra khỏi Thang máy số 2 ở Tầng 1');
+    expect(steps.filter(s => s.text.startsWith('Ra khỏi'))).toHaveLength(1);
     expect(steps.some(s => s.text.includes('Tầng 2'))).toBe(false);
     expect(steps[steps.length - 1].sub).toBe('Phòng 118');
   });
@@ -132,7 +132,7 @@ describe('Thang máy đi qua nhiều tầng', () => {
     ];
     const steps = buildSteps([j1, e1, e2, e3, j3, r3], data, LOCS3, FLOORS3);
     const elev = steps.filter(s => s.icon === '🛗');
-    expect(elev.map(s => s.text)).toEqual(['Đi thang máy lên Tầng 3', 'Ra khỏi thang máy']);
+    expect(elev.map(s => s.text)).toEqual(['Đi Thang máy số 2 lên Tầng 3', 'Ra khỏi Thang máy số 2 ở Tầng 3']);
     expect(steps[steps.length - 1].sub).toBe('Phòng 301');
   });
 });
@@ -298,14 +298,14 @@ describe('Scenario 4 — thang máy ở giữa lộ trình, sinh đủ bước l
     expect(toElev).toBeTruthy();
   });
 
-  it('có bước Đi thang máy lên Tầng 2 với icon 🛗', () => {
+  it('có bước Đi Thang máy số 3 lên Tầng 2 với icon 🛗', () => {
     const elevStep = steps.find(s => s.icon === '🛗');
     expect(elevStep).toBeTruthy();
-    expect(elevStep!.text).toBe('Đi thang máy lên Tầng 2');
+    expect(elevStep!.text).toBe('Đi Thang máy số 3 lên Tầng 2');
   });
 
   it('sau thang máy có bước Ra khỏi thang máy', () => {
-    const exitStep = steps.find(s => s.text.includes('Ra khỏi thang máy'));
+    const exitStep = steps.find(s => /^Ra khỏi thang máy/i.test(s.text));
     expect(exitStep).toBeTruthy();
   });
 
@@ -316,7 +316,7 @@ describe('Scenario 4 — thang máy ở giữa lộ trình, sinh đủ bước l
   it('thứ tự bước: đến thang máy → lên → ra khỏi → đến nơi', () => {
     const icons = steps.map(s => s.icon);
     const elevIdx = icons.indexOf('🛗');
-    const exitIdx = steps.findIndex(s => s.text.includes('Ra khỏi thang máy'));
+    const exitIdx = steps.findIndex(s => /^Ra khỏi thang máy/i.test(s.text));
     expect(elevIdx).toBeGreaterThan(0);
     expect(exitIdx).toBeGreaterThan(elevIdx);
   });
@@ -440,7 +440,7 @@ describe('Scenario 6 — thang máy lệch toạ độ giữa 2 tầng, sau than
   ];
 
   const steps = buildSteps(path, allFloorData, LOCS, FLOORS);
-  const exitStep = steps.find(s => s.text.includes('Ra khỏi thang máy'))!;
+  const exitStep = steps.find(s => /^Ra khỏi thang máy/i.test(s.text))!;
 
   it('có bước ra khỏi thang máy', () => {
     expect(exitStep).toBeTruthy();
@@ -449,7 +449,7 @@ describe('Scenario 6 — thang máy lệch toạ độ giữa 2 tầng, sau than
   it('KHÔNG bịa hướng rẽ khi vừa đổi tầng', () => {
     expect(exitStep.text).not.toContain('rẽ trái');
     expect(exitStep.text).not.toContain('rẽ phải');
-    expect(exitStep.text).toBe('Ra khỏi thang máy');
+    expect(exitStep.text).toBe('Ra khỏi Thang máy ở Tầng 2');
   });
 
   it('sau khi ra thang máy là đi thẳng, thấy Phòng 201 bên tay trái', () => {
