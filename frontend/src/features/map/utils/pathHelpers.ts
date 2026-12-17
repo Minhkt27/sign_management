@@ -208,21 +208,32 @@ export const buildSteps = (
     while (k + 1 < path.length && path[k + 1].floorId !== path[k].floorId) k++;
     return k;
   };
+  // Thang máy/thang bộ có tên thì gọi đúng tên (người dùng nhìn biển "Thang máy số 2" mà đi),
+  // chưa đặt tên thì gọi chung.
+  const isTransit = (n: MapNode) => n.type === 'ELEVATOR' || n.type === 'STAIRS';
+  const transitName = (n: MapNode): string => nm(n) ?? (n.type === 'STAIRS' ? 'cầu thang' : 'thang máy');
+  // Ghi kèm tầng: cùng một "Thang máy số 2" có mặt ở mọi tầng, thiếu tầng là không biết
+  // mình đang đứng / sẽ bước ra ở đâu.
+  const transitWithFloor = (n: MapNode): string => `${transitName(n)} (${fn(n.floorId)})`;
+
   const verticalText = (from: MapNode, toFloorId: number): string => {
     const target = fn(toFloorId);
+    const name = nm(from);
     const fromLevel = floorLevel(fn(from.floorId));
     const toLevel = floorLevel(target);
     // Không biết chắc tầng nào cao hơn thì không nói lên/xuống — nói sai còn tệ hơn không nói.
     if (fromLevel === null || toLevel === null || fromLevel === toLevel) {
-      return from.type === 'STAIRS' ? `Đi cầu thang đến ${target}` : `Đi thang máy đến ${target}`;
+      return `Đi ${transitName(from)} đến ${target}`;
     }
-    const up = toLevel > fromLevel;
-    return from.type === 'STAIRS'
-      ? (up ? `Đi lên cầu thang sang ${target}` : `Đi xuống cầu thang sang ${target}`)
-      : (up ? `Đi thang máy lên ${target}` : `Đi thang máy xuống ${target}`);
+    const dir = toLevel > fromLevel ? 'lên' : 'xuống';
+    if (name) return `Đi ${name} ${dir} ${target}`;
+    return from.type === 'STAIRS' ? `Đi ${dir} cầu thang sang ${target}` : `Đi thang máy ${dir} ${target}`;
   };
 
-  steps.push({ node: path[0], icon: '📍', text: `Bắt đầu tại ${nm(path[0]) ?? 'điểm xuất phát'}` });
+  steps.push({
+    node: path[0], icon: '📍',
+    text: `Bắt đầu tại ${isTransit(path[0]) ? transitWithFloor(path[0]) : (nm(path[0]) ?? 'điểm xuất phát')}`,
+  });
 
   let needStraight = true;
   let startIdx = 1;
@@ -317,7 +328,6 @@ export const buildSteps = (
 
     const justArrived = prev.floorId !== curr.floorId;
     if (justArrived) {
-      const transitType = prev.type === 'STAIRS' ? 'cầu thang' : 'thang máy';
       // KHÔNG kèm hướng rẽ ở đây. turnDir cần vector prev→curr, mà lúc vừa đổi tầng thì
       // prev nằm trên ảnh tầng khác — hai hệ toạ độ không liên quan gì nhau, nên hiệu của
       // chúng không mang ý nghĩa hình học. Node thang máy hai tầng đặt lệch nhau (chuyện
@@ -329,7 +339,7 @@ export const buildSteps = (
       // máy", rồi để ngã rẽ kế tiếp tự mô tả bằng hình học TRONG CÙNG một tầng (vì thế cũng
       // không đặt skipNextJunction: bỏ qua ngã rẽ đó là mất luôn lượt rẽ thật, nếu có).
       const icon = prev.type === 'STAIRS' ? '🪜' : '🛗';
-      steps.push({ node: curr, icon, text: `Ra khỏi ${transitType}` });
+      steps.push({ node: curr, icon, text: `Ra khỏi ${transitName(curr)} ở ${fn(curr.floorId)}` });
       needStraight = true;
       continue;
     }
@@ -433,7 +443,7 @@ export const buildSteps = (
   }
 
   if (last) {
-    const destName = nm(last);
+    const destName = isTransit(last) ? transitWithFloor(last) : nm(last);
     let sideText = '';
     if (endIsRoom && path.length >= 3) {
       const thirdFromLast = path[path.length - 3];
