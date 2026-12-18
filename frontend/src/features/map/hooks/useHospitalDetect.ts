@@ -21,6 +21,20 @@ export function useHospitalDetect() {
       return null;
     }
 
+    // Chưa viện nào khai toạ độ thì GPS không thể khớp viện nào: đừng hỏi quyền vị trí vô ích
+    // (người dùng bấm "Cho phép" xong vẫn phải chọn tay — dễ mất lòng tin). Lỗi mạng khi hỏi
+    // danh sách thì cũng bỏ qua GPS, để màn hình chọn viện tự xử lý.
+    try {
+      const hospitals = await hospitalService.getAllHospitals();
+      if (!hospitals.some(h => h.active && h.latitude != null && h.longitude != null)) {
+        setStatus('no-match');
+        return null;
+      }
+    } catch {
+      setStatus('error');
+      return null;
+    }
+
     let position: GeolocationPosition;
     try {
       position = await new Promise<GeolocationPosition>((resolve, reject) => {
