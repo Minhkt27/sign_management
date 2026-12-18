@@ -36,6 +36,12 @@ describe('groupDestMatches — gộp kết quả tìm điểm đến', () => {
     ]);
   });
 
+  it('trong một tầng WC thường đứng trước WC người khuyết tật, kể cả khi điểm NKT xuất hiện trước', () => {
+    const nktFirst = [3, 1, 2, 7].map(id => all.find(m => m.node.id === id)!);
+    expect(groupDestMatches(nktFirst, LOCS, FLOORS, 10).map(x => `${x.key}@${x.floorData.floor.id}`))
+      .toEqual(['wc@10', 'wc-nkt@10', 'wc@11']);
+  });
+
   it('phòng có hai cửa (một gắn phòng, một chỉ đặt tên) gộp thành một dòng', () => {
     const g = groupDestMatches(all.filter(m => m.node.id === 5 || m.node.id === 6), LOCS, FLOORS, null);
     expect(g).toHaveLength(1);
