@@ -123,8 +123,14 @@ export const groupDestMatches = (
     const lv = floorLevel(floorName(g.floorData.floor.id, floors, locations));
     return fromLevel != null && lv != null ? Math.abs(lv - fromLevel) : 999;
   };
-  return [...groups.values()].map((g, i) => ({ g, i, r: rank(g) }))
-    .sort((a, b) => a.r - b.r || a.i - b.i).map(x => x.g);
+  // Cùng mức: các dòng của một tầng đứng liền nhau; trong một tầng WC thường lên trước WC
+  // người khuyết tật (đa số người tìm "wc" cần loại thường).
+  // Thứ tự tầng theo số tầng thật (không theo id sơ đồ — id theo thứ tự tạo).
+  const nkt = (g: DestGroup) => (g.key === 'wc-nkt' ? 1 : 0);
+  const level = (g: DestGroup) => floorLevel(floorName(g.floorData.floor.id, floors, locations)) ?? g.floorData.floor.id;
+  return [...groups.values()].map((g, i) => ({ g, i, r: rank(g), lv: level(g) }))
+    .sort((a, b) => a.r - b.r || a.lv - b.lv || nkt(a.g) - nkt(b.g) || a.i - b.i)
+    .map(x => x.g);
 };
 
 // Landmark node kèm tên hiển thị
