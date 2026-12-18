@@ -50,6 +50,9 @@ export function MapTab({ fromNodeId, fromLabel, destNodeId, floors, locations, a
   // Điểm đến (từ URL) đã được tự tìm đường. Trước đây chỉ tự tìm 1 lần duy nhất, nên chọn
   // điểm đến khác ở tab Khoa/Phòng thì ô điểm đến đổi nhưng bản đồ vẫn vẽ đường cũ.
   const autoSearchedDest = useRef<number | null>(null);
+  // Mỗi điểm đến / mỗi lộ trình chỉ tự chuyển tầng đang xem MỘT lần (xem 2 effect bên dưới).
+  const floorShownForDest = useRef<number | null>(null);
+  const floorShownForResult = useRef<WayfindingResult | null>(null);
   const compass = useCompassHeading();
 
   // Derived from result
@@ -81,9 +84,29 @@ export function MapTab({ fromNodeId, fromLabel, destNodeId, floors, locations, a
     if (fd) {
       const node = fd.nodes.find(n => n?.id === destNodeId)!;
       setDestSearch(destLabel(node, locations) ?? node?.label ?? node?.type ?? '');
-      setActiveFloorId(fd.floor?.id);
+      // Chỉ lần đầu cho mỗi điểm đến. Effect này chạy lại mỗi khi dữ liệu sơ đồ tải xong/làm
+      // mới; trước đây lần nào cũng nhảy sang tầng đích, đè lên tầng xuất phát mà lộ trình vừa
+      // chọn — đi từ Tầng 3 xuống Tầng 1 mà bản đồ lại mở sẵn Tầng 1.
+      if (floorShownForDest.current !== destNodeId) {
+        floorShownForDest.current = destNodeId;
+        setActiveFloorId(fd.floor?.id);
+      }
     }
   }, [destNodeId, allFloorData, locations]);
+
+  // Có lộ trình mới: mở sẵn tầng XUẤT PHÁT (bước 1 của hướng dẫn ở đó). Phải là effect chờ cả
+  // dữ liệu sơ đồ: mở link QR thì kết quả tìm đường thường về trước khi sơ đồ tải xong, lúc đó
+  // chưa biết điểm xuất phát thuộc tầng nào. Đặt SAU effect điểm đến để thắng khi cả hai cùng
+  // chạy trong một lần render (lúc dữ liệu sơ đồ vừa về).
+  useEffect(() => {
+    if (!activeResult || floorShownForResult.current === activeResult) return;
+    const first = activeResult.segments.find(s => s.type === 'INDOOR')?.nodes[0];
+    const fd = first && allFloorData.find(f => f?.nodes?.some(n => n.id === first.id));
+    if (!fd) return;
+    floorShownForResult.current = activeResult;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setActiveFloorId(fd.floor.id);
+  }, [activeResult, allFloorData]);
 
   const getFloorName = (floorId: number) => floorName(floorId, floors, locations);
 
@@ -120,12 +143,9 @@ export function MapTab({ fromNodeId, fromLabel, destNodeId, floors, locations, a
       if (!allNodes.length) {
         setNoPath(true);
       } else {
+        // Tầng đang xem do effect "có lộ trình mới" chuyển, không làm ở đây: allFloorData trong
+        // hàm này là bản chụp lúc bấm tìm, có thể vẫn rỗng.
         setActiveResult(result);
-        const firstIndoor = result.segments.find(s => s.type === 'INDOOR');
-        if (firstIndoor?.nodes[0]) {
-          const fd = allFloorData.find(fd => fd?.nodes?.some(n => n.id === firstIndoor.nodes[0].id));
-          if (fd) setActiveFloorId(fd.floor.id);
-        }
       }
     } catch {
       setNoPath(true);
