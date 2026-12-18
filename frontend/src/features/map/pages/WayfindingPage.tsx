@@ -150,6 +150,7 @@ export default function WayfindingPage() {
         <div style={{ display: activeTab === 'home' ? 'block' : 'none' }}>
           <HomeTab
             fromNodeId={fromNodeId}
+            floors={floors}
             fromLabel={fromLabel}
             locations={locations}
             allFloorData={allFloorData}
@@ -171,6 +172,8 @@ export default function WayfindingPage() {
         </div>
         <div style={{ display: activeTab === 'depts' ? 'block' : 'none' }}>
           <DeptsTab
+            fromNodeId={fromNodeId}
+            floors={floors}
             locations={locations}
             allFloorData={allFloorData}
             onSelectDest={node => { handleSelectDest(node); }}
