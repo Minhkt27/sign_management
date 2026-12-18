@@ -20,7 +20,7 @@ export default function LocationSchemaPage() {
               }`
             }
           >
-            <Network size={16} /> Dạng cây
+            <Network size={16} /> Danh mục vị trí
           </NavLink>
           <NavLink
             to="/admin/assets/tree/map"
@@ -32,7 +32,7 @@ export default function LocationSchemaPage() {
               }`
             }
           >
-            <Map size={16} /> Quản lý sơ đồ
+            <Map size={16} /> Sơ đồ tầng
           </NavLink>
         </div>
       )}
