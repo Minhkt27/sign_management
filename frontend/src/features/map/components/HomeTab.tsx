@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
-import { Location, MapNode, MapFloorData } from '@/shared/types';
-import { displayName, destLabel, matchesDestQuery, normalize } from '../utils/pathHelpers';
+import { Location, MapNode, MapFloor, MapFloorData } from '@/shared/types';
+import { displayName, matchesDestQuery, normalize, groupDestMatches, destIcon, DestGroup } from '../utils/pathHelpers';
+import { pickNearestNode } from '../utils/nearestNode';
 
 const QUICK = [
   { emoji: '🚨', label: 'Cấp cứu',    keyword: 'cấp cứu',    bg: '#FEE2E2', urgent: true },
@@ -15,6 +16,7 @@ const QUICK = [
 
 interface Props {
   fromNodeId: number | null;
+  floors: MapFloor[];
   fromLabel: string;
   locations: Location[];
   allFloorData: MapFloorData[];
@@ -22,28 +24,27 @@ interface Props {
   onSelectDest: (node: MapNode) => void;
 }
 
-export function HomeTab({ fromNodeId, fromLabel, locations, allFloorData, onChangeLocation, onSelectDest }: Props) {
+export function HomeTab({ fromNodeId, floors, fromLabel, locations, allFloorData, onChangeLocation, onSelectDest }: Props) {
   const [destSearch, setDestSearch] = useState('');
 
+  const fromFloorId = useMemo(
+    () => allFloorData.find(fd => fd.nodes.some(n => n.id === fromNodeId))?.floor.id ?? null,
+    [allFloorData, fromNodeId]);
 
   const destResults = useMemo(() => {
     if (!destSearch.trim()) return [];
     const q = normalize(destSearch);
-    const seen = new Set<number>();
-    return allFloorData.flatMap(fd =>
-      fd.nodes
-        .filter(n => matchesDestQuery(n, q, locations))
-        .map(n => ({ node: n, floorData: fd }))
-    ).filter(({ node }) => { if (seen.has(node.id)) return false; seen.add(node.id); return true; })
-      .slice(0, 15);
-  }, [destSearch, allFloorData, locations]);
+    const matches = allFloorData.flatMap(fd =>
+      fd.nodes.filter(n => matchesDestQuery(n, q, locations)).map(n => ({ node: n, floorData: fd })));
+    return groupDestMatches(matches, locations, floors, fromFloorId).slice(0, 15);
+  }, [destSearch, allFloorData, locations, floors, fromFloorId]);
 
-  const handleSelectDestLocal = (node: MapNode) => {
+  const handleSelectGroup = async (group: DestGroup) => {
     setDestSearch('');
-    onSelectDest(node);
+    onSelectDest(await pickNearestNode(fromNodeId, group.nodes));
   };
 
-  const handleQuick = (keyword: string) => {
+  const handleQuick = async (keyword: string) => {
     const q = normalize(keyword);
     const matches: { node: MapNode, floorData: MapFloorData }[] = [];
 
@@ -94,7 +95,14 @@ export function HomeTab({ fromNodeId, fromLabel, locations, allFloorData, onChan
       });
       
       scoredMatches.sort((a, b) => a.score - b.score);
-      onSelectDest(scoredMatches[0].node);
+      // Trong các điểm cùng mức ưu tiên tốt nhất (vd. mọi cửa WC cùng tầng), chọn cửa có
+      // đường đi ngắn nhất thay vì cửa đầu danh sách. Nút "WC" chung thì ưu tiên WC thường,
+      // để dành WC người khuyết tật cho người tìm đúng loại đó (khi tầng không còn loại khác
+      // thì vẫn chọn nó).
+      let best = scoredMatches.filter(m => m.score === scoredMatches[0].score);
+      const regular = best.filter(m => !normalize(displayName(m.node, locations) ?? '').includes('khuyet tat'));
+      if (regular.length > 0) best = regular;
+      onSelectDest(await pickNearestNode(fromNodeId, best.map(m => m.node)));
     }
   };
 
@@ -142,22 +150,26 @@ export function HomeTab({ fromNodeId, fromLabel, locations, allFloorData, onChan
         </div>
 
         {destSearch.trim() && destResults.length > 0 && (
-          <div className="absolute z-50 left-0 right-0 bg-white rounded-2xl shadow-2xl overflow-hidden mt-1.5 max-h-48 overflow-y-auto border border-green-100">
-            {destResults.map(({ node, floorData: fd }) => {
+          <div className="absolute z-50 left-0 right-0 bg-white rounded-2xl shadow-2xl overflow-hidden mt-1.5 max-h-72 overflow-y-auto border border-green-100">
+            {destResults.map(group => {
+              const fd = group.floorData;
               const floorLoc = locations.find(l => l.id === fd.floor.locationId);
-              const name = destLabel(node, locations) || node.label;
+              const node = group.nodes[0];
               return (
                 <button
-                  key={node.id}
-                  onClick={() => handleSelectDestLocal(node)}
+                  key={`${group.key}|${fd.floor.id}`}
+                  onClick={() => handleSelectGroup(group)}
                   className="w-full flex items-center gap-3 px-3.5 py-2.5 text-left hover:bg-green-50 border-b border-green-50 last:border-0 transition-colors"
                 >
                   <div className="w-7 h-7 rounded-lg flex items-center justify-center text-sm flex-shrink-0 bg-green-100">
-                    {node.type === 'DEPARTMENT' ? '🏢' : node.type === 'ELEVATOR' ? '🛗' : '🚪'}
+                    {destIcon(group, node)}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-bold truncate text-slate-800">{name}</p>
-                    <p className="text-xs text-green-700 font-semibold">{floorLoc?.name ?? `Tầng #${fd.floor.id}`}</p>
+                    <p className="text-sm font-bold truncate text-slate-800">{group.name}</p>
+                    <p className="text-xs text-green-700 font-semibold">
+                      {floorLoc?.name ?? `Tầng #${fd.floor.id}`}
+                      {group.nodes.length > 1 && <span className="font-normal text-slate-500"> · dẫn tới chỗ gần bạn nhất</span>}
+                    </p>
                   </div>
                   <span className="text-slate-400 font-semibold">›</span>
                 </button>

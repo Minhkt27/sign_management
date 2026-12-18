@@ -41,8 +41,18 @@ const ENTRANCE_NAME = 'Lối ra/vào';
 const ENTRANCE_TERMS = ['loi ra vao', 'loi ra/vao', 'loi vao', 'loi ra', 'cua ra vao', 'cua vao', 'cong', 'entrance', 'exit'];
 
 // Tên hiển thị của một điểm đến; lối ra/vào chưa đặt tên thì gọi chung là "Lối ra/vào".
-export const destLabel = (node: MapNode, locations: Location[]): string | null =>
-  displayName(node, locations) ?? (node?.type === 'ENTRANCE' ? ENTRANCE_NAME : null);
+// Khi WC là ĐIỂM ĐẾN thì bỏ chữ Nam/Nữ: tìm "WC" hệ thống tự chọn cửa gần nhất trong khu,
+// có thể là cửa nam hay cửa nữ — người dùng nữ đọc "Bạn đã đến nơi – WC Nam" sẽ khó hiểu dù
+// đã tới đúng khu (biển Nam/Nữ ở cửa lo phần còn lại). Tên đầy đủ vẫn giữ trong quản lý, và
+// khi WC là điểm XUẤT PHÁT (quét QR ở cửa) vì lúc đó người dùng đang đứng đúng cửa đó.
+export const neutralWcName = (name: string): string =>
+  name.replace(/^WC\s+(nam|nữ)(?=\s|$)/iu, 'WC');
+
+export const destLabel = (node: MapNode, locations: Location[]): string | null => {
+  const name = displayName(node, locations);
+  if (name) return neutralWcName(name);
+  return node?.type === 'ENTRANCE' ? ENTRANCE_NAME : null;
+};
 
 // q phải đã qua normalize().
 export const matchesDestQuery = (node: MapNode, q: string, locations: Location[]): boolean => {
@@ -69,6 +79,52 @@ export const floorName = (floorId: number, floors: MapFloor[], locations: Locati
   const floor = floors.find(f => f?.id === floorId);
   if (!floor) return `Tầng #${floorId}`;
   return locations.find(l => l?.id === floor.locationId)?.name ?? `Tầng #${floorId}`;
+};
+
+// ── Gộp kết quả tìm kiếm điểm đến ─────────────────────────────────────────────
+// Một khu WC có nhiều cửa (nam, nữ…), một phòng có thể có nhiều cửa: mỗi cửa là một điểm,
+// trước đây mỗi điểm là một dòng kết quả nên gõ "wc" ra cả chục dòng "WC – Tầng 1" giống
+// hệt. Giờ gộp lại mỗi tầng một dòng; bấm vào thì chọn cửa gần người dùng nhất
+// (xem nearestNode.ts). WC người khuyết tật là dòng riêng — người cần thì cần đúng loại đó.
+export type DestGroup = { key: string; name: string; floorData: MapFloorData; nodes: MapNode[] };
+
+const groupKeyOf = (node: MapNode, locations: Location[]): { key: string; name: string } => {
+  const name = destLabel(node, locations) ?? node.label ?? node.type;
+  const n = normalize(name);
+  if (/^wc\b/.test(n)) {
+    return n.includes('khuyet tat') ? { key: 'wc-nkt', name: 'WC người khuyết tật' } : { key: 'wc', name: 'WC' };
+  }
+  return { key: n, name };
+};
+
+export const destIcon = (group: Pick<DestGroup, 'key'>, node: MapNode): string =>
+  group.key === 'wc' ? '🚻' : group.key === 'wc-nkt' ? '♿'
+    : node.type === 'DEPARTMENT' ? '🏢' : node.type === 'ELEVATOR' ? '🛗' : '🚪';
+
+export const groupDestMatches = (
+  matches: { node: MapNode; floorData: MapFloorData }[],
+  locations: Location[],
+  floors: MapFloor[],
+  fromFloorId: number | null,
+): DestGroup[] => {
+  const groups = new Map<string, DestGroup>();
+  for (const { node, floorData } of matches) {
+    const { key, name } = groupKeyOf(node, locations);
+    const k = `${key}|${floorData.floor.id}`;
+    const g = groups.get(k);
+    if (g) { if (!g.nodes.some(x => x.id === node.id)) g.nodes.push(node); }
+    else groups.set(k, { key, name, floorData, nodes: [node] });
+  }
+  // Tầng đang đứng lên đầu, rồi tầng gần hơn (theo số tầng thật); giữ thứ tự cũ khi bằng nhau.
+  const fromLevel = fromFloorId != null ? floorLevel(floorName(fromFloorId, floors, locations)) : null;
+  const rank = (g: DestGroup) => {
+    if (fromFloorId == null) return 0;
+    if (g.floorData.floor.id === fromFloorId) return -1;
+    const lv = floorLevel(floorName(g.floorData.floor.id, floors, locations));
+    return fromLevel != null && lv != null ? Math.abs(lv - fromLevel) : 999;
+  };
+  return [...groups.values()].map((g, i) => ({ g, i, r: rank(g) }))
+    .sort((a, b) => a.r - b.r || a.i - b.i).map(x => x.g);
 };
 
 // Landmark node kèm tên hiển thị
@@ -428,7 +484,7 @@ export const buildSteps = (
     const qualifier = lengthQualifier(last.id);
     let text: string;
     if (entryIsJunction) {
-      const finalName = nm(last);
+      const finalName = destLabel(last, locations);
       text = finalName ? `Đi thẳng${qualifier} đến cửa ${finalName}` : `Đi thẳng${qualifier}`;
     } else {
       const lm = connectedLandmark(fromNode) ?? landmarkOf(last);
@@ -443,7 +499,7 @@ export const buildSteps = (
   }
 
   if (last) {
-    const destName = isTransit(last) ? transitWithFloor(last) : nm(last);
+    const destName = isTransit(last) ? transitWithFloor(last) : destLabel(last, locations);
     let sideText = '';
     if (endIsRoom && path.length >= 3) {
       const thirdFromLast = path[path.length - 3];
