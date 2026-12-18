@@ -4,7 +4,8 @@ import { MapNode, MapFloor, MapFloorData, Location, WayfindingResult } from '@/s
 import { mapService } from '@/services/mapService';
 import { Search, Navigation, Accessibility, X, MapPin, Camera, Compass } from 'lucide-react';
 import { getBackendUrl } from '@/shared/helpers/imageUrl';
-import { destLabel, matchesDestQuery, floorName, buildSteps, normalize } from '../utils/pathHelpers';
+import { destLabel, matchesDestQuery, floorName, buildSteps, normalize, groupDestMatches, destIcon, DestGroup } from '../utils/pathHelpers';
+import { pickNearestNode } from '../utils/nearestNode';
 import { turnDir } from '../utils/pathHelpers';
 import { SafeImage } from '@/components/SafeImage';
 import { TransformWrapper, TransformComponent } from 'react-zoom-pan-pinch';
@@ -113,13 +114,17 @@ export function MapTab({ fromNodeId, fromLabel, destNodeId, floors, locations, a
   const destResults = useMemo(() => {
     if (!destSearch.trim() || toNodeId !== null) return [];
     const q = normalize(destSearch);
-    const seen = new Set<number>();
-    return allFloorData.flatMap(fd =>
-      (fd?.nodes || [])
-        .filter(n => matchesDestQuery(n, q, locations))
-        .map(n => ({ node: n, floorData: fd }))
-    ).filter(({ node }) => { if (seen.has(node?.id)) return false; seen.add(node?.id); return true; }).slice(0, 15);
-  }, [destSearch, toNodeId, allFloorData, locations]);
+    const matches = allFloorData.flatMap(fd =>
+      (fd?.nodes || []).filter(n => matchesDestQuery(n, q, locations)).map(n => ({ node: n, floorData: fd })));
+    const fromFloorId = allFloorData.find(fd => fd?.nodes?.some(n => n.id === fromNodeId))?.floor.id ?? null;
+    return groupDestMatches(matches, locations, floors, fromFloorId).slice(0, 15);
+  }, [destSearch, toNodeId, allFloorData, locations, floors, fromNodeId]);
+
+  // Nhiều cửa cùng tên trên một tầng: chọn cửa gần chỗ đang đứng nhất (tính cả tuỳ chọn tránh cầu thang).
+  const handleSelectGroup = async (g: DestGroup) => {
+    const node = await pickNearestNode(fromNodeId, g.nodes, avoidStairs);
+    handleSelectDest(node, g.floorData);
+  };
 
   const handleSelectDest = (node: MapNode, fd: MapFloorData) => {
     if (!node || !fd) return;
@@ -385,16 +390,19 @@ export function MapTab({ fromNodeId, fromLabel, destNodeId, floors, locations, a
               )}
             </div>
             {destSearch.trim() && !toNodeId && destResults.length > 0 && (
-              <div className="absolute z-50 left-0 right-0 bg-white rounded-xl shadow-2xl overflow-y-auto mt-1 max-h-48 border border-green-100">
-                {destResults.map(({ node, floorData: fd }) => (
-                  <button key={node.id} onClick={() => handleSelectDest(node, fd)}
+              <div className="absolute z-50 left-0 right-0 bg-white rounded-xl shadow-2xl overflow-y-auto mt-1 max-h-72 border border-green-100">
+                {destResults.map(g => (
+                  <button key={`${g.key}|${g.floorData.floor.id}`} onClick={() => handleSelectGroup(g)}
                     className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left hover:bg-green-50 border-b border-green-50 last:border-0 transition-colors">
                     <div className="w-7 h-7 rounded-lg flex items-center justify-center text-sm flex-shrink-0 bg-green-100">
-                      {node.type === 'DEPARTMENT' ? '🏢' : node.type === 'ELEVATOR' ? '🛗' : '🚪'}
+                      {destIcon(g, g.nodes[0])}
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-bold truncate text-slate-800">{destLabel(node, locations) ?? node?.label ?? node?.type}</p>
-                      <p className="text-xs text-green-700">{getFloorName(fd.floor.id)}</p>
+                      <p className="text-sm font-bold truncate text-slate-800">{g.name}</p>
+                      <p className="text-xs text-green-700">
+                        {getFloorName(g.floorData.floor.id)}
+                        {g.nodes.length > 1 && <span className="text-slate-500"> · dẫn tới chỗ gần bạn nhất</span>}
+                      </p>
                     </div>
                   </button>
                 ))}
