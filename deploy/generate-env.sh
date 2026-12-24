@@ -67,7 +67,7 @@ ADMIN_INITIAL_PASSWORD=$(secret 8)
 TECH_INITIAL_PASSWORD=$(secret 8)
 
 # Số ngày giữ bản sao lưu trên server.
-BACKUP_KEEP_DAYS=14
+BACKUP_KEEP_DAYS=30
 EOF
 
 echo "Đã tạo .env cho tên miền: $DOMAIN"

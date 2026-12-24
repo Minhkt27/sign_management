@@ -58,7 +58,7 @@ public class AuthControllerTest {
         AuthUseCase.LoginResult mockResult = new AuthUseCase.LoginResult("mock-jwt-token", "mock-refresh-token", user);
         when(authUseCase.login(any(AuthUseCase.LoginCommand.class))).thenReturn(mockResult);
 
-        AuthController.LoginRequest request = new AuthController.LoginRequest("admin", "password");
+        AuthController.LoginRequest request = new AuthController.LoginRequest("admin", "password", null);
 
         mockMvc.perform(post("/api/auth/login")
                 .with(csrf())
