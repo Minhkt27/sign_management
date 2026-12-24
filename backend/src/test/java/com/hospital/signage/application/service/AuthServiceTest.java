@@ -40,6 +40,9 @@ class AuthServiceTest {
     @Mock
     private LoginAttemptService loginAttemptService;
 
+    @Mock
+    private TwoFactorService twoFactorService;
+
     @InjectMocks
     private AuthService authService;
 
@@ -106,6 +109,51 @@ class AuthServiceTest {
         assertThatThrownBy(() -> authService.login(new AuthUseCase.LoginCommand("admin", "plain", CLIENT_IP)))
                 .isInstanceOf(AccountInactiveException.class)
                 .hasMessage("User account is inactive");
+    }
+
+    @Test
+    void login_with2faEnabled_noCode_returnsTwoFactorRequired() {
+        activeUser.setTotpEnabled(true);
+        when(userDatabasePort.findByUsername("admin")).thenReturn(Optional.of(activeUser));
+        when(passwordEncoder.matches("plain", "hashed_password")).thenReturn(true);
+
+        AuthUseCase.LoginResult result = authService.login(new AuthUseCase.LoginCommand("admin", "plain", CLIENT_IP));
+
+        assertThat(result.twoFactorRequired()).isTrue();
+        assertThat(result.token()).isNull();
+        // Chưa đăng nhập xong thì chưa tính là thành công, nhưng cũng không cấp token.
+        verify(loginAttemptService, never()).recordSuccess(anyString(), any());
+        verify(jwtTokenProvider, never()).generateToken(anyString(), anyList(), anyString(), any());
+    }
+
+    @Test
+    void login_with2faEnabled_wrongCode_throwsAndRecordsFailure() {
+        activeUser.setTotpEnabled(true);
+        when(userDatabasePort.findByUsername("admin")).thenReturn(Optional.of(activeUser));
+        when(passwordEncoder.matches("plain", "hashed_password")).thenReturn(true);
+        when(twoFactorService.verifyForLogin(activeUser, "000000")).thenReturn(false);
+
+        assertThatThrownBy(() -> authService.login(
+                new AuthUseCase.LoginCommand("admin", "plain", CLIENT_IP, "000000")))
+                .isInstanceOf(InvalidCredentialsException.class);
+        verify(loginAttemptService).recordFailure("admin", CLIENT_IP);
+    }
+
+    @Test
+    void login_with2faEnabled_correctCode_returnsTokens() {
+        activeUser.setTotpEnabled(true);
+        when(userDatabasePort.findByUsername("admin")).thenReturn(Optional.of(activeUser));
+        when(passwordEncoder.matches("plain", "hashed_password")).thenReturn(true);
+        when(twoFactorService.verifyForLogin(activeUser, "123456")).thenReturn(true);
+        when(jwtTokenProvider.generateToken(eq("admin"), anyList(), anyString(), any())).thenReturn("access-token");
+        when(jwtTokenProvider.generateRefreshToken("admin")).thenReturn("refresh-token");
+        when(userDatabasePort.save(any())).thenReturn(activeUser);
+
+        AuthUseCase.LoginResult result = authService.login(
+                new AuthUseCase.LoginCommand("admin", "plain", CLIENT_IP, "123456"));
+
+        assertThat(result.token()).isEqualTo("access-token");
+        assertThat(result.twoFactorRequired()).isFalse();
     }
 
     @Test

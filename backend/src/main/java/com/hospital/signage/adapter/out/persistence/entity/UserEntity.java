@@ -67,6 +67,18 @@ public class UserEntity {
     @Column(name = "must_change_password", nullable = false)
     private Boolean mustChangePassword = false;
 
+    @Column(name = "totp_secret", length = 64)
+    private String totpSecret;
+
+    @Builder.Default
+    @Column(name = "totp_enabled", nullable = false)
+    private Boolean totpEnabled = false;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "totp_recovery_codes", columnDefinition = "jsonb")
+    @Builder.Default
+    private List<String> totpRecoveryCodes = new ArrayList<>();
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private Instant createdAt;

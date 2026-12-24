@@ -23,6 +23,7 @@ public class AuthService implements AuthUseCase {
     private final JwtTokenProvider jwtTokenProvider;
     private final LoginAttemptService loginAttemptService;
     private final UserAuthorityService userAuthorityService;
+    private final TwoFactorService twoFactorService;
 
     @Override
     @Transactional
@@ -44,6 +45,19 @@ public class AuthService implements AuthUseCase {
         if (!passwordEncoder.matches(command.password(), user.getPassword())) {
             loginAttemptService.recordFailure(command.username(), command.clientIp());
             throw new InvalidCredentialsException("Invalid username or password");
+        }
+
+        // Bảo mật 2 lớp: mật khẩu đúng rồi mới xét. Chưa gửi mã thì báo client hỏi mã (chưa cấp
+        // token). Gửi mã sai thì tính là một lần thất bại (chống dò mã 6 số). Nếu dùng mã khôi
+        // phục đúng, verifyForLogin đã xóa nó khỏi user — lần save bên dưới sẽ lưu lại.
+        if (Boolean.TRUE.equals(user.getTotpEnabled())) {
+            if (command.totpCode() == null || command.totpCode().isBlank()) {
+                return LoginResult.needTwoFactor();
+            }
+            if (!twoFactorService.verifyForLogin(user, command.totpCode())) {
+                loginAttemptService.recordFailure(command.username(), command.clientIp());
+                throw new InvalidCredentialsException("Mã xác thực 2 lớp không đúng");
+            }
         }
 
         loginAttemptService.recordSuccess(command.username(), command.clientIp());

@@ -2,8 +2,9 @@ import { useState, useEffect } from 'react';
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { authStore, getPermissionsFromToken, getHospitalIdFromToken, AuthUser } from '@/app/store/authStore';
 import { authService } from '@/services/authService';
-import { LayoutDashboard, Signpost, Ticket, LogOut, Tags, Users, KeyRound, Menu, X, Shield, Building2 } from 'lucide-react';
+import { LayoutDashboard, Signpost, Ticket, LogOut, Tags, Users, KeyRound, Menu, X, Shield, ShieldCheck, Building2 } from 'lucide-react';
 import ChangePasswordModal from '@/components/ChangePasswordModal';
+import TwoFactorModal from '@/components/TwoFactorModal';
 import NotificationBell from '@/components/NotificationBell';
 import { useAdminStore, AdminProvider } from '@/app/store/adminStore';
 import { useQuery } from '@tanstack/react-query';
@@ -22,10 +23,11 @@ interface SidebarContentProps {
   setSelectedHospitalId: (id: number | null) => void;
   onNavClick?: () => void;
   onChangePassword: () => void;
+  onTwoFactor: () => void;
   onLogout: () => void;
 }
 
-function SidebarContent({ user, navItems, showHospitalSelector, hospitals, selectedHospitalId, setSelectedHospitalId, onNavClick, onChangePassword, onLogout }: SidebarContentProps) {
+function SidebarContent({ user, navItems, showHospitalSelector, hospitals, selectedHospitalId, setSelectedHospitalId, onNavClick, onChangePassword, onTwoFactor, onLogout }: SidebarContentProps) {
   return (
     <>
       <div className="h-16 border-b border-slate-100 flex items-center pl-4 shrink-0">
@@ -59,13 +61,22 @@ function SidebarContent({ user, navItems, showHospitalSelector, hospitals, selec
           </div>
           <div className="ml-3 min-w-0">
             <p className="text-sm font-semibold text-slate-800 truncate">{user.fullName}</p>
-            <button
-              onClick={() => { onChangePassword(); onNavClick?.(); }}
-              className="text-[11px] text-blue-500 hover:text-blue-700 font-semibold flex items-center gap-1 transition-colors whitespace-nowrap"
-            >
-              <KeyRound size={10} className="shrink-0" />
-              Đổi mật khẩu
-            </button>
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                onClick={() => { onChangePassword(); onNavClick?.(); }}
+                className="text-[11px] text-blue-500 hover:text-blue-700 font-semibold flex items-center gap-1 transition-colors whitespace-nowrap"
+              >
+                <KeyRound size={10} className="shrink-0" />
+                Đổi mật khẩu
+              </button>
+              <button
+                onClick={() => { onTwoFactor(); onNavClick?.(); }}
+                className="text-[11px] text-blue-500 hover:text-blue-700 font-semibold flex items-center gap-1 transition-colors whitespace-nowrap"
+              >
+                <ShieldCheck size={10} className="shrink-0" />
+                Bảo mật 2 lớp
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -113,6 +124,7 @@ function AdminLayoutInner() {
   const location = useLocation();
   const [user, setUser] = useState(() => authStore.getUser());
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
+  const [is2faOpen, setIs2faOpen] = useState(false);
   // Mật khẩu do quản trị viên cấp thì người khác cũng biết — chặn mọi thao tác cho tới khi
   // người dùng đặt mật khẩu riêng.
   const [mustChangePassword, setMustChangePassword] = useState(() => !!authStore.getUser()?.mustChangePassword);
@@ -211,13 +223,22 @@ function AdminLayoutInner() {
             <div className="max-w-0 opacity-0 overflow-hidden group-hover:max-w-[200px] group-hover:opacity-100 transition-all duration-200 group-hover:delay-150">
               <div className="ml-3 min-w-0">
                 <p className="text-sm font-semibold text-slate-800 truncate">{user.fullName}</p>
-                <button
-                  onClick={() => setIsChangePasswordOpen(true)}
-                  className="text-[11px] text-blue-500 hover:text-blue-700 font-semibold flex items-center gap-1 transition-colors whitespace-nowrap"
-                >
-                  <KeyRound size={10} className="shrink-0" />
-                  Đổi mật khẩu
-                </button>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    onClick={() => setIsChangePasswordOpen(true)}
+                    className="text-[11px] text-blue-500 hover:text-blue-700 font-semibold flex items-center gap-1 transition-colors whitespace-nowrap"
+                  >
+                    <KeyRound size={10} className="shrink-0" />
+                    Đổi mật khẩu
+                  </button>
+                  <button
+                    onClick={() => setIs2faOpen(true)}
+                    className="text-[11px] text-blue-500 hover:text-blue-700 font-semibold flex items-center gap-1 transition-colors whitespace-nowrap"
+                  >
+                    <ShieldCheck size={10} className="shrink-0" />
+                    Bảo mật 2 lớp
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -300,6 +321,7 @@ function AdminLayoutInner() {
               setSelectedHospitalId={setSelectedHospitalId}
               onNavClick={() => setMobileOpen(false)}
               onChangePassword={() => setIsChangePasswordOpen(true)}
+              onTwoFactor={() => setIs2faOpen(true)}
               onLogout={handleLogout}
             />
         </div>
@@ -352,6 +374,14 @@ function AdminLayoutInner() {
           }}
         />
       )}
+
+      <TwoFactorModal
+        open={is2faOpen}
+        onClose={() => {
+          setIs2faOpen(false);
+          setUser(authStore.getUser());
+        }}
+      />
     </div>
   );
 }

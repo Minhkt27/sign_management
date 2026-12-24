@@ -25,12 +25,17 @@ public class AuthController {
     public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request,
             jakarta.servlet.http.HttpServletRequest httpRequest) {
         AuthUseCase.LoginCommand command = new AuthUseCase.LoginCommand(
-                request.username(), request.password(), resolveClientIp(httpRequest));
+                request.username(), request.password(), resolveClientIp(httpRequest), request.totpCode());
         AuthUseCase.LoginResult result = authUseCase.login(command);
+        if (result.twoFactorRequired()) {
+            // Mật khẩu đúng nhưng cần mã 2 lớp: chưa cấp token, client hiện ô nhập mã rồi gửi lại.
+            return ResponseEntity.ok(LoginResponse.needTwoFactor());
+        }
         return ResponseEntity.ok(new LoginResponse(
                 result.token(),
                 result.refreshToken(),
-                UserResponse.from(result.user())
+                UserResponse.from(result.user()),
+                false
         ));
     }
 
@@ -87,18 +92,25 @@ public class AuthController {
 
     public record LoginRequest(
             @NotBlank @Size(max = 100) String username,
-            @NotBlank @Size(max = 200) String password
+            @NotBlank @Size(max = 200) String password,
+            @Size(max = 20) String totpCode
     ) {}
 
     public record RefreshRequest(@NotBlank String refreshToken) {}
 
-    public record LoginResponse(String token, String refreshToken, UserResponse user) {}
+    public record LoginResponse(String token, String refreshToken, UserResponse user,
+            boolean twoFactorRequired) {
+        static LoginResponse needTwoFactor() {
+            return new LoginResponse(null, null, null, true);
+        }
+    }
 
     public record UserResponse(Long id, String username, String fullName, Long roleId,
-            java.util.List<String> permissions, boolean mustChangePassword) {
+            java.util.List<String> permissions, boolean mustChangePassword, boolean twoFactorEnabled) {
         static UserResponse from(User u) {
             return new UserResponse(u.getId(), u.getUsername(), u.getFullName(), u.getRoleId(),
-                    u.getCustomPermissions(), Boolean.TRUE.equals(u.getMustChangePassword()));
+                    u.getCustomPermissions(), Boolean.TRUE.equals(u.getMustChangePassword()),
+                    Boolean.TRUE.equals(u.getTotpEnabled()));
         }
     }
 }
