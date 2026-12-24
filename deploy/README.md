@@ -230,7 +230,7 @@ Sau đó đăng nhập tiếp hai tài khoản `admin` và `tech` (mật khẩu 
 
 ## Bước 9 — Sao lưu: kiểm tra ngay hôm đầu
 
-Hệ thống tự sao lưu **mỗi đêm 02:00**: database, toàn bộ ảnh, và file `.env`. Giữ 14 ngày gần nhất trong `/opt/sign_management/backups/`.
+Hệ thống tự sao lưu **mỗi đêm 02:00**: database, toàn bộ ảnh, và file `.env`. Giữ 30 ngày gần nhất trong `/opt/sign_management/backups/` (đổi qua biến `BACKUP_KEEP_DAYS`).
 
 Đừng đợi tới đêm mới biết nó có chạy không. Chạy thử một lần ngay — **server:**
 
@@ -241,7 +241,7 @@ sudo ls -l backups/*/
 
 Kết quả đúng: một thư mục tên dạng `20260923-143005`, bên trong có 4 file `database.dump`, `env.backup`, `globals.sql`, `minio-data.tar.gz`, và không file nào có kích thước 0.
 
-**Chép bản sao lưu về máy bạn, 15 ngày một lần.** Bản trên server mất theo nếu server hỏng, và server chỉ giữ 14 ngày. Cần 7-Zip trên máy. Mở **PowerShell** trong thư mục repo:
+**Chép bản sao lưu về máy bạn, hàng tuần.** Bản trên server mất theo nếu server hỏng. Cần 7-Zip trên máy. Mở **PowerShell** trong thư mục repo:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File deploy\backup\pull-offsite.ps1
@@ -253,6 +253,23 @@ Script lấy bản mới nhất trên server, nén thành `signaway-<ngày-giờ
 - File zip chứa **mật khẩu thật** của hệ thống (`env.backup`). Đặt mật khẩu zip mạnh (≥ 12 ký tự), cất vào trình quản lý mật khẩu, **không** ghi chung chỗ với file zip.
 - Quên mật khẩu zip là bản sao lưu đó vô dụng.
 - Giữ vài bản gần nhất ở ít nhất 2 nơi (ví dụ máy + USB).
+
+### Tự động hoá — khỏi phải nhớ chạy tay
+
+Chạy tay dễ quên. Cài một lần để Windows tự kéo backup hàng tuần:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\backup\setup-offsite-schedule.ps1
+# tuỳ chọn:  -OutDir "E:\SaoLuu"  -DayOfWeek Monday  -At "12:30"
+```
+
+Nó hỏi mật khẩu zip **một lần**, lưu lại dạng mã hoá DPAPI (chỉ tài khoản Windows này trên đúng máy này giải được), rồi tạo một tác vụ trong Task Scheduler tự gọi `run-offsite-pull.ps1` hàng tuần. Mật khẩu **không** nằm chung với file zip.
+
+- Tác vụ chạy khi bạn **đã đăng nhập Windows**. Đúng giờ mà máy tắt thì nó chạy bù lần sau bật máy — nên vẫn phải mở máy đều.
+- Nhật ký mỗi lần chạy: `%LOCALAPPDATA%\SignaWay\pull-offsite.log`.
+- Xem lần gần nhất: `Get-ScheduledTaskInfo -TaskName 'SignaWay - sao luu offsite'`
+- Gỡ lịch: `Unregister-ScheduledTask -TaskName 'SignaWay - sao luu offsite' -Confirm:$false`
+- Lịch tuần + server giữ 30 ngày = biên rộng: lỡ vài lần chạy vẫn chưa mất bản nào.
 
 **Diễn tập khôi phục** — làm ngay với file zip vừa tải, sau đó vài tháng một lần. Diễn tập chạy hoàn toàn trên máy bạn bằng Docker và không đụng tới server thật. Mở Docker Desktop, rồi chạy trong **Git Bash** ở thư mục repo:
 
@@ -375,9 +392,11 @@ Bước `cp ... env.backup .env` là bắt buộc: phải dùng **đúng mật k
 
 ## Những điều nên biết
 
-- **Bản sao lưu tự động chỉ nằm trên chính VPS.** Bản ngoài VPS là file zip bạn tự tải về 15 ngày một lần (bước 9). Nếu server hỏng, có thể mất tối đa ~15 ngày dữ liệu. Muốn mất ít hơn thì tải dày hơn, hoặc tự động đẩy ra kho ngoài (ví dụ Cloudflare R2, 10GB miễn phí).
+- **Bản sao lưu tự động chỉ nằm trên chính VPS.** Bản ngoài VPS là file zip kéo về hàng tuần (bước 9) — nên cài tự động hoá để khỏi quên. Nếu server hỏng, chỉ mất lượng dữ liệu kể từ lần kéo gần nhất. Muốn mất ít hơn nữa thì đặt lịch dày hơn, hoặc để **máy bạn** (không phải server) đẩy file zip lên một kho ngoài (ví dụ Cloudflare R2, 10GB miễn phí).
+- **Backup offsite chống được cả khi server bị chiếm quyền.** Máy bạn *kéo* về qua SSH; server không giữ chìa khoá nào trỏ ngược ra máy bạn, cũng không tự đẩy backup đi đâu. Nên kẻ chiếm được server **không xoá được** các file zip offsite. Đừng phá thế này bằng cách cho server tự đẩy backup lên kho mà nó giữ sẵn mật khẩu xoá.
 - **Kho ảnh chạy bằng Silo, không phải MinIO chính hãng.** MinIO đã lưu trữ dự án cộng đồng và gỡ mọi nguồn tải. Silo là nhánh tiếp nối do Pigsty duy trì, vẫn có bản vá bảo mật, và giữ nguyên định dạng dữ liệu. Vì vậy trong log và tên container vẫn thấy chữ `minio`. Hệ thống ghim đúng một phiên bản (kèm digest), không mở cổng kho ảnh ra ngoài, và chỉ cho phép đọc ảnh qua nginx. Nên ghé [trang phát hành của Silo](https://github.com/pgsty/silo/releases) vài tháng một lần và nâng cấp có chủ đích khi có bản vá bảo mật.
 - **Cloudflare:** nếu sau này bật proxy của Cloudflare (đám mây màu cam) trước tên miền, phải cấu hình thêm để backend nhận đúng IP người dùng — không thì chức năng chặn đăng nhập sai nhiều lần sẽ coi mọi người là một.
+- **Giới hạn tần suất (rate limit):** nginx (trong image frontend) chặn một IP dội quá nhiều request — `/api/auth/login` 2 req/giây (dồn 20), các `/api` khác 30 req/giây (dồn 60), vượt thì trả **429**. Đếm theo IP khách thật (nginx đọc X-Forwarded-For do Caddy nối vào). Nếu một bệnh viện đông dùng chung một IP qua NAT bị chặn nhầm (gặp 429 khi dùng bình thường), **tăng số `rate`/`burst`** trong `frontend/nginx.conf` rồi build lại image frontend. Lưu ý: per-IP không chặn được tấn công rải từ nhiều IP — cái đó cần bật WAF/rate limit ở Cloudflare (mây cam).
 
 ## Xem lượt truy cập
 
