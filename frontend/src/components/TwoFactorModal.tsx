@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import QRCode from 'react-qr-code';
+import RawQRCode from 'react-qr-code';
 import { authService } from '@/services/authService';
 import { authStore } from '@/app/store/authStore';
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,12 @@ import {
 } from '@/components/ui/dialog';
 import { ShieldCheck, ShieldOff, Copy, Check } from 'lucide-react';
 import { getApiError } from '@/shared/helpers/apiError';
+
+// Vite/Rollup CJS↔ESM interop: ở bản production, default import của react-qr-code
+// trỏ vào namespace {default, QRCode} (một object thuần, không phải component) thay vì
+// chính component → React báo "Element type is invalid" (#130). Lấy .default; dev thì
+// RawQRCode đã là component nên fallback về chính nó.
+const QRCode = ((RawQRCode as unknown as { default?: typeof RawQRCode }).default ?? RawQRCode);
 
 interface Props {
   open: boolean;
