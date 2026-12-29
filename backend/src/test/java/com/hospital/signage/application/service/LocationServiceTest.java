@@ -12,11 +12,15 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -50,7 +54,10 @@ class LocationServiceTest {
     void viTriTrong_xoaDuoc() {
         locationService.deleteLocation(LOCATION_ID, HOSPITAL_ID);
 
-        verify(locationDatabasePort).deleteById(LOCATION_ID);
+        // Xóa mềm: một vị trí lẻ cũng đi kèm một delete_batch_id riêng; KHÔNG xóa cứng.
+        // getCurrentUserId() trả null trong unit test (không có ngữ cảnh đăng nhập).
+        verify(locationDatabasePort).softDeleteBatch(eq(List.of(LOCATION_ID)), isNull(), any(UUID.class));
+        verify(locationDatabasePort, never()).deleteById(any());
     }
 
     // Sơ đồ tầng cũng chặn xoá (map_floors.location_id là NOT NULL, không có ON DELETE) nhưng
@@ -112,17 +119,18 @@ class LocationServiceTest {
     }
 
     @Test
-    void xoaCaCay_xoaTuCapSauNhatLen_khongDungViTriNgoaiCay() {
+    void xoaCaCay_chuyenCaCumVaoThungRac_khongDungViTriNgoaiCay() {
         seedTree();
 
         locationService.deleteLocationTree(30L, HOSPITAL_ID);
 
-        var order = org.mockito.Mockito.inOrder(locationDatabasePort);
-        order.verify(locationDatabasePort).deleteById(33L);
-        order.verify(locationDatabasePort).deleteById(30L);
-        verify(locationDatabasePort).deleteById(31L);
-        verify(locationDatabasePort).deleteById(32L);
-        verify(locationDatabasePort, never()).deleteById(40L);
+        // Cả cụm (khoa 30 + các phòng con 31, 32, 33) vào thùng rác trong MỘT batch để khôi
+        // phục nguyên vẹn; vị trí ngoài cây (40) không bị đụng tới. KHÔNG xóa cứng.
+        @SuppressWarnings("unchecked")
+        org.mockito.ArgumentCaptor<List<Long>> idsCaptor = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(locationDatabasePort).softDeleteBatch(idsCaptor.capture(), isNull(), any(UUID.class));
+        assertThat(idsCaptor.getValue()).containsExactlyInAnyOrder(30L, 31L, 32L, 33L);
+        verify(locationDatabasePort, never()).deleteById(any());
     }
 
     @Test
@@ -167,6 +175,67 @@ class LocationServiceTest {
         assertThatThrownBy(() -> locationService.deleteLocationTree(30L, 99L))
                 .isInstanceOf(com.hospital.signage.domain.exception.HospitalScopeException.class);
         verify(locationDatabasePort, never()).deleteById(any());
+    }
+
+    // ── Thùng rác: khôi phục cả cụm ─────────────────────────────────────────
+
+    @Test
+    void khoiPhucCum_chaDangHoatDong_thanhCong() {
+        UUID batch = UUID.randomUUID();
+        when(locationDatabasePort.findBatchRootParentId(batch)).thenReturn(2L);
+        when(locationDatabasePort.countActiveById(2L)).thenReturn(1L);
+        when(locationDatabasePort.restoreBatch(batch)).thenReturn(true);
+
+        locationService.restoreLocationBatch(batch, HOSPITAL_ID);
+
+        verify(locationDatabasePort).restoreBatch(batch);
+    }
+
+    @Test
+    void khoiPhucCum_gocCapCaoNhat_khongCanKiemCha() {
+        UUID batch = UUID.randomUUID();
+        when(locationDatabasePort.findBatchRootParentId(batch)).thenReturn(null); // gốc không có cha
+        when(locationDatabasePort.restoreBatch(batch)).thenReturn(true);
+
+        locationService.restoreLocationBatch(batch, HOSPITAL_ID);
+
+        verify(locationDatabasePort).restoreBatch(batch);
+        verify(locationDatabasePort, never()).countActiveById(any());
+    }
+
+    @Test
+    void khoiPhucCum_chaConTrongThungRac_biChan() {
+        UUID batch = UUID.randomUUID();
+        when(locationDatabasePort.findBatchRootParentId(batch)).thenReturn(2L);
+        when(locationDatabasePort.countActiveById(2L)).thenReturn(0L); // cha vẫn đang bị xóa mềm
+
+        assertThatThrownBy(() -> locationService.restoreLocationBatch(batch, HOSPITAL_ID))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("vị trí cha");
+        verify(locationDatabasePort, never()).restoreBatch(any());
+    }
+
+    @Test
+    void khoiPhucCum_maTrung_baoXungDot() {
+        UUID batch = UUID.randomUUID();
+        when(locationDatabasePort.findBatchRootParentId(batch)).thenReturn(null);
+        when(locationDatabasePort.restoreBatch(batch))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("duplicate key"));
+
+        assertThatThrownBy(() -> locationService.restoreLocationBatch(batch, HOSPITAL_ID))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("mã vị trí");
+    }
+
+    @Test
+    void khoiPhucCum_khongCoGi_baoKhongTimThay() {
+        UUID batch = UUID.randomUUID();
+        when(locationDatabasePort.findBatchRootParentId(batch)).thenReturn(null);
+        when(locationDatabasePort.restoreBatch(batch)).thenReturn(false);
+
+        assertThatThrownBy(() -> locationService.restoreLocationBatch(batch, HOSPITAL_ID))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("thùng rác");
     }
 
     // Lỗi thật 18/11: "Tầng 4" vừa sửa nằm cuối bảng nên hiện lên ĐẦU danh sách.

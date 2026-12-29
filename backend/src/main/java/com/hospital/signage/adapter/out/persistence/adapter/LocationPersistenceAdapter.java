@@ -88,4 +88,59 @@ public class LocationPersistenceAdapter implements LocationDatabasePort {
     public long countByHospital(Long hospitalId) {
         return repository.countByHospitalId(hospitalId);
     }
+
+    // ── Thùng rác (xóa mềm) ──
+
+    @Override
+    public void softDeleteBatch(List<Long> ids, Long deletedBy, java.util.UUID batch) {
+        if (ids == null || ids.isEmpty()) return;
+        repository.softDeleteBatch(ids, deletedBy, batch);
+    }
+
+    @Override
+    public boolean restoreBatch(java.util.UUID batch) {
+        return repository.restoreBatch(batch) > 0;
+    }
+
+    @Override
+    public List<com.hospital.signage.application.port.out.LocationTrashItem> findTrash(Long hospitalId) {
+        var rows = repository.findTrash(hospitalId);
+        // Gom theo batch, mỗi batch là một lần xóa cây → hiện một mục theo gốc.
+        java.util.Map<java.util.UUID, List<com.hospital.signage.adapter.out.persistence.repository.LocationTrashRow>> byBatch =
+                rows.stream().collect(Collectors.groupingBy(
+                        com.hospital.signage.adapter.out.persistence.repository.LocationTrashRow::getBatchId,
+                        java.util.LinkedHashMap::new, Collectors.toList()));
+
+        List<com.hospital.signage.application.port.out.LocationTrashItem> result = new java.util.ArrayList<>();
+        for (var entry : byBatch.entrySet()) {
+            var members = entry.getValue();
+            java.util.Set<Long> idSet = members.stream()
+                    .map(com.hospital.signage.adapter.out.persistence.repository.LocationTrashRow::getId)
+                    .collect(Collectors.toSet());
+            // Gốc = thành viên có cha KHÔNG nằm trong cụm (hoặc không có cha).
+            var root = members.stream()
+                    .filter(r -> r.getParentId() == null || !idSet.contains(r.getParentId()))
+                    .findFirst()
+                    .orElse(members.get(0));
+            result.add(new com.hospital.signage.application.port.out.LocationTrashItem(
+                    entry.getKey(), root.getId(), root.getCode(), root.getName(),
+                    members.size(), root.getDeletedAt(), root.getDeletedBy()));
+        }
+        return result;
+    }
+
+    @Override
+    public long countActiveById(Long id) {
+        return repository.countActiveById(id);
+    }
+
+    @Override
+    public Long findBatchRootParentId(java.util.UUID batch) {
+        return repository.findBatchRootParentId(batch);
+    }
+
+    @Override
+    public int purgeDeletedBefore(java.time.Instant cutoff) {
+        return repository.purgeDeletedBefore(cutoff);
+    }
 }

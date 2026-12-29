@@ -1,5 +1,6 @@
 package com.hospital.signage.application.port.in;
 
+import com.hospital.signage.application.port.out.AssetTrashItem;
 import com.hospital.signage.domain.enums.AssetStatus;
 import com.hospital.signage.domain.model.Asset;
 import org.springframework.data.domain.Page;
@@ -18,4 +19,9 @@ public interface AssetUseCase {
     Page<Asset> getAssetsPage(int page, int size, String search, AssetStatus status, Long locationId, Long signTypeId, Long hospitalId);
     Page<Asset> getAssetsByLocation(Long locationId, int page, int size, Long hospitalId);
     void deleteAsset(UUID id, Long callerHospitalId);
+
+    /** Biển trong thùng rác của một viện (SUPER_ADMIN: hospitalId=null → tất cả). */
+    List<AssetTrashItem> getAssetTrash(Long hospitalId);
+    /** Khôi phục một biển từ thùng rác. Ném lỗi nếu mã đã bị dùng lại. */
+    void restoreAsset(UUID id, Long callerHospitalId);
 }

@@ -41,17 +41,19 @@ public interface AssetRepository extends JpaRepository<AssetEntity, UUID> {
     boolean existsByLocationId(Long locationId);
     boolean existsBySignTypeId(Long signTypeId);
 
-    @Query(value = "SELECT * FROM assets WHERE (:hospitalId IS NULL OR hospital_id = :hospitalId) AND (" +
+    // deleted_at IS NULL: native query KHÔNG chịu @SQLRestriction của entity nên phải tự lọc
+    // bản đã xóa mềm, nếu không biển trong thùng rác vẫn hiện ở danh sách/tìm kiếm.
+    @Query(value = "SELECT * FROM assets WHERE deleted_at IS NULL AND (:hospitalId IS NULL OR hospital_id = :hospitalId) AND (" +
                    "f_unaccent(asset_code) ILIKE f_unaccent(CONCAT('%', :search, '%')) " +
                    "OR f_unaccent(COALESCE(name, '')) ILIKE f_unaccent(CONCAT('%', :search, '%'))) " +
                    "ORDER BY created_at DESC",
-           countQuery = "SELECT COUNT(*) FROM assets WHERE (:hospitalId IS NULL OR hospital_id = :hospitalId) AND (" +
+           countQuery = "SELECT COUNT(*) FROM assets WHERE deleted_at IS NULL AND (:hospitalId IS NULL OR hospital_id = :hospitalId) AND (" +
                         "f_unaccent(asset_code) ILIKE f_unaccent(CONCAT('%', :search, '%')) " +
                         "OR f_unaccent(COALESCE(name, '')) ILIKE f_unaccent(CONCAT('%', :search, '%')))",
            nativeQuery = true)
     Page<AssetEntity> search(@Param("search") String search, @Param("hospitalId") Long hospitalId, Pageable pageable);
 
-    @Query(value = "SELECT * FROM assets WHERE " +
+    @Query(value = "SELECT * FROM assets WHERE deleted_at IS NULL AND " +
                    "(:hospitalId IS NULL OR hospital_id = :hospitalId) AND " +
                    "(f_unaccent(asset_code) ILIKE f_unaccent(CONCAT('%', :search, '%')) " +
                    "OR f_unaccent(COALESCE(name, '')) ILIKE f_unaccent(CONCAT('%', :search, '%'))) " +
@@ -59,7 +61,7 @@ public interface AssetRepository extends JpaRepository<AssetEntity, UUID> {
                    "AND (:locationId IS NULL OR location_id = :locationId) " +
                    "AND (:signTypeId IS NULL OR sign_type_id = :signTypeId) " +
                    "ORDER BY created_at DESC",
-           countQuery = "SELECT COUNT(*) FROM assets WHERE " +
+           countQuery = "SELECT COUNT(*) FROM assets WHERE deleted_at IS NULL AND " +
                    "(:hospitalId IS NULL OR hospital_id = :hospitalId) AND " +
                    "(f_unaccent(asset_code) ILIKE f_unaccent(CONCAT('%', :search, '%')) " +
                    "OR f_unaccent(COALESCE(name, '')) ILIKE f_unaccent(CONCAT('%', :search, '%'))) " +
@@ -73,4 +75,27 @@ public interface AssetRepository extends JpaRepository<AssetEntity, UUID> {
 
     long countByHospitalId(Long hospitalId);
     long countByLocationId(Long locationId);
+
+    // ── Thùng rác (xóa mềm) ── các query dưới cố ý KHÔNG lọc @SQLRestriction (native) để thao
+    // tác được trên bản đã xóa. RLS vẫn áp theo app.hospital_id như mọi kết nối khác.
+
+    @org.springframework.data.jpa.repository.Modifying
+    @Query(value = "UPDATE assets SET deleted_at = now(), deleted_by = :by WHERE id = :id AND deleted_at IS NULL", nativeQuery = true)
+    int softDelete(@Param("id") UUID id, @Param("by") Long by);
+
+    @org.springframework.data.jpa.repository.Modifying
+    @Query(value = "UPDATE assets SET deleted_at = NULL, deleted_by = NULL, delete_batch_id = NULL WHERE id = :id AND deleted_at IS NOT NULL", nativeQuery = true)
+    int restore(@Param("id") UUID id);
+
+    @Query(value = "SELECT id AS id, asset_code AS code, name AS name, deleted_at AS deletedAt, deleted_by AS deletedBy " +
+                   "FROM assets WHERE deleted_at IS NOT NULL AND (:hospitalId IS NULL OR hospital_id = :hospitalId) " +
+                   "ORDER BY deleted_at DESC", nativeQuery = true)
+    java.util.List<AssetTrashRow> findTrash(@Param("hospitalId") Long hospitalId);
+
+    @Query(value = "SELECT image_url FROM assets WHERE deleted_at IS NOT NULL AND deleted_at < :cutoff AND image_url IS NOT NULL AND image_url <> ''", nativeQuery = true)
+    java.util.List<String> findImageUrlsToPurge(@Param("cutoff") java.time.Instant cutoff);
+
+    @org.springframework.data.jpa.repository.Modifying
+    @Query(value = "DELETE FROM assets WHERE deleted_at IS NOT NULL AND deleted_at < :cutoff", nativeQuery = true)
+    int purgeDeletedBefore(@Param("cutoff") java.time.Instant cutoff);
 }

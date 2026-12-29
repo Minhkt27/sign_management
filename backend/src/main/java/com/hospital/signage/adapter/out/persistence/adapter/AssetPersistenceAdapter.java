@@ -130,4 +130,34 @@ public class AssetPersistenceAdapter implements AssetDatabasePort {
     public long countByHospital(Long hospitalId) {
         return repository.countByHospitalId(hospitalId);
     }
+
+    // ── Thùng rác (xóa mềm) ──
+
+    @Override
+    public void softDelete(UUID id, Long deletedBy) {
+        repository.softDelete(id, deletedBy);
+    }
+
+    @Override
+    public boolean restore(UUID id) {
+        return repository.restore(id) > 0;
+    }
+
+    @Override
+    public List<com.hospital.signage.application.port.out.AssetTrashItem> findTrash(Long hospitalId) {
+        return repository.findTrash(hospitalId).stream()
+                .map(r -> new com.hospital.signage.application.port.out.AssetTrashItem(
+                        r.getId(), r.getCode(), r.getName(), r.getDeletedAt(), r.getDeletedBy()))
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    public List<String> findImageUrlsToPurge(java.time.Instant cutoff) {
+        return repository.findImageUrlsToPurge(cutoff);
+    }
+
+    @Override
+    public int purgeDeletedBefore(java.time.Instant cutoff) {
+        return repository.purgeDeletedBefore(cutoff);
+    }
 }

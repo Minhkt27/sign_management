@@ -12,13 +12,13 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.EnumType;
-import jakarta.persistence.UniqueConstraint;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.SQLRestriction;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.Instant;
@@ -28,9 +28,11 @@ import java.util.UUID;
 @Table(name = "assets", indexes = {
         @Index(name = "idx_assets_location_id",  columnList = "location_id"),
         @Index(name = "idx_assets_sign_type_id", columnList = "sign_type_id")
-}, uniqueConstraints = {
-        @UniqueConstraint(name = "uk_assets_hospital_code", columnNames = {"hospital_id", "asset_code"})
 })
+// Xóa mềm: mọi truy vấn JPQL/derived chỉ thấy bản đang hoạt động. Bản trong thùng rác chỉ
+// truy cập được qua native query riêng (liệt kê/khôi phục/dọn). Unique (hospital_id,
+// asset_code) do partial index uk_assets_hospital_code_active lo (xem V30).
+@SQLRestriction("deleted_at IS NULL")
 @Getter
 @Setter
 @NoArgsConstructor
@@ -89,4 +91,14 @@ public class AssetEntity {
 
     @Column(name = "created_by")
     private Long createdBy;
+
+    // ── Xóa mềm (thùng rác) ── xem V30
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
+    @Column(name = "deleted_by")
+    private Long deletedBy;
+
+    @Column(name = "delete_batch_id")
+    private UUID deleteBatchId;
 }

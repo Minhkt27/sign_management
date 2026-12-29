@@ -1,9 +1,11 @@
 package com.hospital.signage.application.port.in;
 
+import com.hospital.signage.application.port.out.LocationTrashItem;
 import com.hospital.signage.domain.model.Location;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 public interface LocationUseCase {
     Location createLocation(Location location);
@@ -18,6 +20,11 @@ public interface LocationUseCase {
 
     /** Xoá vị trí cùng toàn bộ vị trí con. Bị từ chối nếu trong cây còn biển báo hoặc sơ đồ tầng. */
     void deleteLocationTree(Long id, Long callerHospitalId);
+
+    /** Các cụm vị trí trong thùng rác của một viện (SUPER_ADMIN: hospitalId=null → tất cả). */
+    List<LocationTrashItem> getLocationTrash(Long hospitalId);
+    /** Khôi phục nguyên một cụm (cả cây) theo batch. Ném lỗi nếu mã trùng hoặc cha đã bị xóa. */
+    void restoreLocationBatch(UUID batchId, Long callerHospitalId);
 
     /**
      * @param descendantsByType số vị trí con theo loại, ví dụ "Phòng" → 12

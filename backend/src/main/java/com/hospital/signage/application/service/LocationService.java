@@ -117,8 +117,11 @@ public class LocationService implements LocationUseCase {
                     + ". Vui lòng chuyển hoặc xóa các dữ liệu đó trước.");
         }
 
-        locationDatabasePort.deleteById(id);
-        log.info("Location {} deleted", id);
+        // Xóa mềm (thùng rác): một vị trí lẻ cũng đi kèm một delete_batch_id riêng để khôi phục đồng nhất.
+        UUID batch = UUID.randomUUID();
+        locationDatabasePort.softDeleteBatch(List.of(id),
+                com.hospital.signage.infrastructure.security.SecurityUtils.getCurrentUserId(), batch);
+        log.info("Location {} moved to trash", id);
     }
 
     @Override
@@ -220,11 +223,40 @@ public class LocationService implements LocationUseCase {
             throw new IllegalArgumentException("Không thể xóa \"" + root.getName() + "\" vì trong đó vẫn còn "
                     + String.join(", ", impact.blockers()) + ". Vui lòng chuyển hoặc xóa các dữ liệu đó trước.");
         }
-        // Xoá từ cấp sâu nhất lên: parent_id không có ON DELETE nên xoá cha trước sẽ vướng khoá ngoại.
-        for (int i = subtree.size() - 1; i >= 0; i--) {
-            locationDatabasePort.deleteById(subtree.get(i).getId());
+        // Xóa mềm cả cụm với một delete_batch_id chung → khôi phục nguyên vẹn cả cây sau này.
+        UUID batch = UUID.randomUUID();
+        List<Long> ids = subtree.stream().map(Location::getId).collect(Collectors.toList());
+        locationDatabasePort.softDeleteBatch(ids,
+                com.hospital.signage.infrastructure.security.SecurityUtils.getCurrentUserId(), batch);
+        log.warn("Location {} '{}' moved to trash with {} descendant(s)", id, root.getName(), subtree.size() - 1);
+    }
+
+    @Override
+    public List<com.hospital.signage.application.port.out.LocationTrashItem> getLocationTrash(Long hospitalId) {
+        return locationDatabasePort.findTrash(hospitalId);
+    }
+
+    @Override
+    @Transactional
+    public void restoreLocationBatch(UUID batchId, Long callerHospitalId) {
+        // Cha của gốc cụm phải đang hoạt động; nếu cha vẫn trong thùng rác thì con khôi phục sẽ mồ côi.
+        Long rootParentId = locationDatabasePort.findBatchRootParentId(batchId);
+        if (rootParentId != null && locationDatabasePort.countActiveById(rootParentId) == 0) {
+            throw new IllegalStateException(
+                    "Không thể khôi phục: vị trí cha đang nằm trong thùng rác. Hãy khôi phục vị trí cha trước.");
         }
-        log.warn("Location {} '{}' deleted together with {} descendant(s)", id, root.getName(), subtree.size() - 1);
+        boolean restored;
+        try {
+            restored = locationDatabasePort.restoreBatch(batchId);
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            throw new IllegalStateException(
+                    "Không thể khôi phục: mã vị trí đã được dùng cho một vị trí khác. "
+                    + "Hãy đổi mã của vị trí đang dùng rồi thử lại.");
+        }
+        if (!restored) {
+            throw new IllegalArgumentException("Không tìm thấy mục cần khôi phục trong thùng rác.");
+        }
+        log.info("Location batch {} restored from trash", batchId);
     }
 
     /** Vị trí gốc + mọi vị trí con cháu, cha luôn đứng trước con. */

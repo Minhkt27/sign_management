@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { authStore, getPermissionsFromToken, getHospitalIdFromToken, AuthUser } from '@/app/store/authStore';
 import { authService } from '@/services/authService';
-import { LayoutDashboard, Signpost, Ticket, LogOut, Tags, Users, KeyRound, Menu, X, Shield, ShieldCheck, Building2 } from 'lucide-react';
+import { LayoutDashboard, Signpost, Ticket, LogOut, Tags, Users, KeyRound, Menu, X, Shield, ShieldCheck, Building2, Trash2 } from 'lucide-react';
 import ChangePasswordModal from '@/components/ChangePasswordModal';
 import TwoFactorModal from '@/components/TwoFactorModal';
 import NotificationBell from '@/components/NotificationBell';
@@ -12,7 +12,7 @@ import { hospitalService } from '@/services/hospitalService';
 
 import { Hospital } from '@/shared/types';
 
-type NavItem = { to: string; label: string; icon: React.ElementType; end: boolean; reqAuth: string };
+type NavItem = { to: string; label: string; icon: React.ElementType; end: boolean; reqAuth: string | string[] };
 
 interface SidebarContentProps {
   user: AuthUser | null;
@@ -171,9 +171,13 @@ function AdminLayoutInner() {
     { to: '/admin/users', label: 'Quản lý Nhân viên', icon: Users, end: false, reqAuth: 'USER_VIEW' },
     { to: '/admin/roles', label: 'Quản lý Nhóm quyền', icon: Shield, end: false, reqAuth: 'ROLE_VIEW' },
     { to: '/admin/hospitals', label: 'Quản lý Bệnh viện', icon: Building2, end: false, reqAuth: 'HOSPITAL_MANAGE' },
+    { to: '/admin/trash', label: 'Thùng rác', icon: Trash2, end: false, reqAuth: ['ASSET_MANAGE', 'MAP_MANAGE'] },
   ];
 
-  const navItems = allNavItems.filter(item => permissions.includes(item.reqAuth));
+  // reqAuth là mảng nghĩa là "có BẤT KỲ quyền nào trong đó" (thùng rác hiện khi quản được
+  // biển HOẶC vị trí); là chuỗi thì cần đúng quyền đó.
+  const navItems = allNavItems.filter(item =>
+    Array.isArray(item.reqAuth) ? item.reqAuth.some(a => permissions.includes(a)) : permissions.includes(item.reqAuth));
 
   const pageTitle = navItems.find(item => location.pathname.startsWith(item.to))?.label ?? 'Bảng điều khiển';
   const showHospitalSelector = isSuperAdmin && !location.pathname.startsWith('/admin/hospitals');

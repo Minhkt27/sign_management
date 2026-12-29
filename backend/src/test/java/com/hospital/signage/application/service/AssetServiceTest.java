@@ -168,14 +168,18 @@ class AssetServiceTest {
     }
 
     @Test
-    void deleteAsset_withNoTickets_deletesSuccessfully() {
+    void deleteAsset_withNoTickets_movesToTrash() {
         when(assetDatabasePort.findById(sampleAsset.getId())).thenReturn(Optional.of(sampleAsset));
         when(ticketDatabasePort.countByAsset(sampleAsset.getId())).thenReturn(0L);
-        doNothing().when(assetDatabasePort).deleteById(sampleAsset.getId());
 
         assetService.deleteAsset(sampleAsset.getId(), null);
 
-        verify(assetDatabasePort).deleteById(sampleAsset.getId());
+        // Xóa mềm: biển vào thùng rác, KHÔNG xóa cứng và KHÔNG xóa ảnh MinIO ngay (ảnh chỉ
+        // mất khi dọn vĩnh viễn, nếu không khôi phục xong sẽ mất ảnh). getCurrentUserId() trả
+        // null trong unit test vì không có ngữ cảnh đăng nhập.
+        verify(assetDatabasePort).softDelete(sampleAsset.getId(), null);
+        verify(assetDatabasePort, never()).deleteById(any());
+        verifyNoInteractions(fileStoragePort);
     }
 
     @Test
@@ -185,5 +189,48 @@ class AssetServiceTest {
         List<Asset> result = assetService.getAllAssets(1L);
 
         assertThat(result).hasSize(1).contains(sampleAsset);
+    }
+
+    // ── Thùng rác: khôi phục ───────────────────────────────────────────────
+
+    @Test
+    void restoreAsset_thanhCong() {
+        UUID id = sampleAsset.getId();
+        when(assetDatabasePort.restore(id)).thenReturn(true);
+
+        assetService.restoreAsset(id, 1L);
+
+        verify(assetDatabasePort).restore(id);
+    }
+
+    @Test
+    void restoreAsset_khongCoTrongThungRac_baoKhongTimThay() {
+        UUID id = sampleAsset.getId();
+        when(assetDatabasePort.restore(id)).thenReturn(false);
+
+        assertThatThrownBy(() -> assetService.restoreAsset(id, 1L))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("thùng rác");
+    }
+
+    @Test
+    void restoreAsset_maTrung_baoXungDot() {
+        UUID id = sampleAsset.getId();
+        // Partial unique index chặn khi mã đã bị dùng lại cho một biển đang hoạt động.
+        when(assetDatabasePort.restore(id))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("duplicate key"));
+
+        assertThatThrownBy(() -> assetService.restoreAsset(id, 1L))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("mã biển báo");
+    }
+
+    @Test
+    void getAssetTrash_uyQuyenChoPort() {
+        when(assetDatabasePort.findTrash(1L)).thenReturn(List.of());
+
+        assetService.getAssetTrash(1L);
+
+        verify(assetDatabasePort).findTrash(1L);
     }
 }

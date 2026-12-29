@@ -12,7 +12,6 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.EnumType;
-import jakarta.persistence.UniqueConstraint;
 import com.hospital.signage.domain.enums.LocationType;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -20,16 +19,19 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.SQLRestriction;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.Instant;
+import java.util.UUID;
 
 @Entity
 @Table(name = "locations", indexes = {
         @Index(name = "idx_locations_parent_id", columnList = "parent_id")
-}, uniqueConstraints = {
-        @UniqueConstraint(name = "uk_locations_hospital_code", columnNames = {"hospital_id", "location_code"})
 })
+// Xóa mềm: mọi truy vấn JPQL/derived chỉ thấy bản đang hoạt động. Unique (hospital_id,
+// location_code) do partial index uk_locations_hospital_code_active lo (xem V30).
+@SQLRestriction("deleted_at IS NULL")
 @Getter
 @Setter
 @NoArgsConstructor
@@ -71,4 +73,14 @@ public class LocationEntity {
     @UpdateTimestamp
     @Column(name = "updated_at")
     private Instant updatedAt;
+
+    // ── Xóa mềm (thùng rác) ── xem V30
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
+    @Column(name = "deleted_by")
+    private Long deletedBy;
+
+    @Column(name = "delete_batch_id")
+    private UUID deleteBatchId;
 }

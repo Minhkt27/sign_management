@@ -171,8 +171,33 @@ public class AssetService implements AssetUseCase {
                    .append("thay vì xóa — hồ sơ bảo trì sẽ được giữ lại.");
             throw new IllegalArgumentException(message.toString());
         }
-        assetDatabasePort.deleteById(id);
-        scheduleImageDeletion(asset.getImageUrl());
+        // Xóa mềm: biển vào thùng rác, khôi phục được trong hạn. KHÔNG xóa ảnh MinIO ở đây —
+        // ảnh chỉ bị xóa khi dọn vĩnh viễn (SoftDeletePurgeJob), nếu không khôi phục xong sẽ mất ảnh.
+        assetDatabasePort.softDelete(id, com.hospital.signage.infrastructure.security.SecurityUtils.getCurrentUserId());
+        log.info("Asset {} moved to trash", id);
+    }
+
+    @Override
+    public List<com.hospital.signage.application.port.out.AssetTrashItem> getAssetTrash(Long hospitalId) {
+        return assetDatabasePort.findTrash(hospitalId);
+    }
+
+    @Override
+    @Transactional
+    public void restoreAsset(UUID id, Long callerHospitalId) {
+        // RLS giới hạn theo viện của người gọi: admin viện khác sẽ không thấy → restore trả 0 dòng.
+        boolean restored;
+        try {
+            restored = assetDatabasePort.restore(id);
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            throw new IllegalStateException(
+                    "Không thể khôi phục: mã biển báo đã được dùng cho một biển khác. "
+                    + "Hãy đổi mã của biển đang dùng rồi thử lại.");
+        }
+        if (!restored) {
+            throw new IllegalArgumentException("Không tìm thấy biển báo trong thùng rác.");
+        }
+        log.info("Asset {} restored from trash", id);
     }
 
     // callerHospitalId == null nghĩa là SUPER_ADMIN, không giới hạn viện nào.

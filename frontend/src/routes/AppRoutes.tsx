@@ -25,6 +25,7 @@ const UserListPage = lazy(() => import('../features/admin/users/pages/UserListPa
 const RoleListPage = lazy(() => import('../features/admin/users/pages/RoleListPage'));
 const MapListPage = lazy(() => import('../features/admin/map/pages/MapListPage'));
 const MapEditorPage = lazy(() => import('../features/admin/map/pages/MapEditorPage'));
+const TrashPage = lazy(() => import('../features/admin/trash/pages/TrashPage'));
 const UnauthorizedPage = lazy(() => import('../features/error/pages/UnauthorizedPage'));
 
 function RootRedirect() {
@@ -59,6 +60,7 @@ export default function AppRoutes() {
             <Route path="users" element={<UserListPage />} />
             <Route path="roles" element={<RoleListPage />} />
             <Route path="hospitals" element={<HospitalListPage />} />
+            <Route path="trash" element={<TrashPage />} />
           </Route>
         </Route>
 
