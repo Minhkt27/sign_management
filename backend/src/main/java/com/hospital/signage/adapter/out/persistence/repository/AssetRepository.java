@@ -83,12 +83,29 @@ public interface AssetRepository extends JpaRepository<AssetEntity, UUID> {
     @Query(value = "UPDATE assets SET deleted_at = now(), deleted_by = :by WHERE id = :id AND deleted_at IS NULL", nativeQuery = true)
     int softDelete(@Param("id") UUID id, @Param("by") Long by);
 
+    // Chỉ khôi phục biển xóa LẺ (delete_batch_id IS NULL). Biển xóa theo cây vị trí thuộc một
+    // cụm và chỉ được khôi phục cùng cụm đó (restoreByBatch) để không treo ở vị trí còn trong rác.
     @org.springframework.data.jpa.repository.Modifying
-    @Query(value = "UPDATE assets SET deleted_at = NULL, deleted_by = NULL, delete_batch_id = NULL WHERE id = :id AND deleted_at IS NOT NULL", nativeQuery = true)
+    @Query(value = "UPDATE assets SET deleted_at = NULL, deleted_by = NULL WHERE id = :id AND deleted_at IS NOT NULL AND delete_batch_id IS NULL", nativeQuery = true)
     int restore(@Param("id") UUID id);
 
+    // ── Cascade theo cây vị trí: xóa/khôi phục biển cùng delete_batch_id của cụm vị trí ──
+    @org.springframework.data.jpa.repository.Modifying
+    @Query(value = "UPDATE assets SET deleted_at = now(), deleted_by = :by, delete_batch_id = :batch " +
+                   "WHERE location_id IN (:locationIds) AND deleted_at IS NULL", nativeQuery = true)
+    int softDeleteByLocationIds(@Param("locationIds") java.util.List<Long> locationIds,
+                                @Param("by") Long by, @Param("batch") UUID batch);
+
+    @org.springframework.data.jpa.repository.Modifying
+    @Query(value = "UPDATE assets SET deleted_at = NULL, deleted_by = NULL, delete_batch_id = NULL WHERE delete_batch_id = :batch AND deleted_at IS NOT NULL", nativeQuery = true)
+    int restoreByBatch(@Param("batch") UUID batch);
+
+    @Query(value = "SELECT COUNT(*) FROM assets WHERE delete_batch_id = :batch AND deleted_at IS NOT NULL", nativeQuery = true)
+    long countByDeleteBatch(@Param("batch") UUID batch);
+
+    // Chỉ liệt kê biển xóa LẺ; biển cascade theo cây hiện gộp trong mục cụm vị trí.
     @Query(value = "SELECT id AS id, asset_code AS code, name AS name, deleted_at AS deletedAt, deleted_by AS deletedBy " +
-                   "FROM assets WHERE deleted_at IS NOT NULL AND (:hospitalId IS NULL OR hospital_id = :hospitalId) " +
+                   "FROM assets WHERE deleted_at IS NOT NULL AND delete_batch_id IS NULL AND (:hospitalId IS NULL OR hospital_id = :hospitalId) " +
                    "ORDER BY deleted_at DESC", nativeQuery = true)
     java.util.List<AssetTrashRow> findTrash(@Param("hospitalId") Long hospitalId);
 

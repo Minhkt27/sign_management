@@ -57,6 +57,8 @@ class LocationServiceTest {
         // Xóa mềm: một vị trí lẻ cũng đi kèm một delete_batch_id riêng; KHÔNG xóa cứng.
         // getCurrentUserId() trả null trong unit test (không có ngữ cảnh đăng nhập).
         verify(locationDatabasePort).softDeleteBatch(eq(List.of(LOCATION_ID)), isNull(), any(UUID.class));
+        // Biển báo trong vị trí cũng cascade vào thùng rác cùng cụm.
+        verify(assetDatabasePort).softDeleteByLocationIds(eq(List.of(LOCATION_ID)), isNull(), any(UUID.class));
         verify(locationDatabasePort, never()).deleteById(any());
     }
 
@@ -75,20 +77,19 @@ class LocationServiceTest {
         verify(locationDatabasePort, never()).deleteById(any());
     }
 
-    // Liệt kê hết trong một lần thay vì báo từng cái: dọn xong vị trí con rồi mới biết còn
-    // biển báo là kiểu bắt người dùng thử đi thử lại.
+    // Liệt kê hết thứ CHẶN trong một lần thay vì báo từng cái. Biển báo KHÔNG còn chặn (sẽ
+    // cascade vào thùng rác) — chỉ vị trí con và sơ đồ tầng mới chặn.
     @Test
     void nhieuThuDangVuong_lietKeTatCaTrongMotLan() {
         when(locationDatabasePort.countByParentId(LOCATION_ID)).thenReturn(2L);
-        when(assetDatabasePort.countByLocationId(LOCATION_ID)).thenReturn(5L);
         when(mapDatabasePort.findFloorByLocationId(LOCATION_ID))
                 .thenReturn(Optional.of(MapFloor.builder().id(3L).locationId(LOCATION_ID).build()));
 
         assertThatThrownBy(() -> locationService.deleteLocation(LOCATION_ID, HOSPITAL_ID))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("2 vị trí con")
-                .hasMessageContaining("5 biển báo")
                 .hasMessageContaining("sơ đồ tầng");
+        verify(locationDatabasePort, never()).deleteById(any());
     }
 
     @Test
@@ -137,23 +138,37 @@ class LocationServiceTest {
     void xemTruocXoa_demDungViTriCon() {
         seedTree();
 
+        // Cây này có 2 biển (ở phòng 32) để kiểm assetCount trong preview.
+        lenient().when(assetDatabasePort.countByLocationId(any())).thenReturn(0L);
+        when(assetDatabasePort.countByLocationId(32L)).thenReturn(2L);
+
         var impact = locationService.getDeleteImpact(30L, HOSPITAL_ID);
 
         assertThat(impact.descendantCount()).isEqualTo(3);
         assertThat(impact.descendantsByType()).containsEntry("Phòng", 3);
+        assertThat(impact.assetCount()).isEqualTo(2); // biển không chặn, chỉ báo số sẽ vào thùng rác
         assertThat(impact.blockers()).isEmpty();
         verify(locationDatabasePort, never()).deleteById(any());
     }
 
     @Test
-    void xoaCaCay_conBienBaoTrongPhong_biChan_khongXoaGi() {
+    void xoaCaCay_conBienBao_cascadeCaBienVaoThungRac() {
         seedTree();
         lenient().when(assetDatabasePort.countByLocationId(any())).thenReturn(0L);
         when(assetDatabasePort.countByLocationId(33L)).thenReturn(2L);
 
-        assertThatThrownBy(() -> locationService.deleteLocationTree(30L, HOSPITAL_ID))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("2 biển báo");
+        // Biển báo KHÔNG còn chặn xoá — cả cây + biển vào thùng rác cùng MỘT batch.
+        locationService.deleteLocationTree(30L, HOSPITAL_ID);
+
+        org.mockito.ArgumentCaptor<UUID> locBatch = org.mockito.ArgumentCaptor.forClass(UUID.class);
+        org.mockito.ArgumentCaptor<UUID> assetBatch = org.mockito.ArgumentCaptor.forClass(UUID.class);
+        @SuppressWarnings("unchecked")
+        org.mockito.ArgumentCaptor<List<Long>> assetIds = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(locationDatabasePort).softDeleteBatch(any(), isNull(), locBatch.capture());
+        verify(assetDatabasePort).softDeleteByLocationIds(assetIds.capture(), isNull(), assetBatch.capture());
+        // Biển được xoá theo đúng tập vị trí trong cây và dùng CÙNG batch với vị trí.
+        assertThat(assetIds.getValue()).containsExactlyInAnyOrder(30L, 31L, 32L, 33L);
+        assertThat(assetBatch.getValue()).isEqualTo(locBatch.getValue());
         verify(locationDatabasePort, never()).deleteById(any());
     }
 
@@ -189,6 +204,8 @@ class LocationServiceTest {
         locationService.restoreLocationBatch(batch, HOSPITAL_ID);
 
         verify(locationDatabasePort).restoreBatch(batch);
+        // Khôi phục cụm phải mang theo cả biển báo đã cascade vào thùng rác cùng cụm.
+        verify(assetDatabasePort).restoreByBatch(batch);
     }
 
     @Test

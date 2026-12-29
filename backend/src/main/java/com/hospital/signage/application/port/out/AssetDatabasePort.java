@@ -33,8 +33,17 @@ public interface AssetDatabasePort {
     // ── Thùng rác (xóa mềm) ──
     /** Đánh dấu xóa mềm; biển biến mất khỏi mọi màn hình thường nhưng vẫn khôi phục được. */
     void softDelete(UUID id, Long deletedBy);
-    /** Khôi phục; trả false nếu không có gì để khôi phục. Ném lỗi ràng buộc nếu mã bị trùng. */
+    /** Khôi phục biển xóa LẺ; trả false nếu không có gì để khôi phục. Ném lỗi ràng buộc nếu mã bị trùng. */
     boolean restore(UUID id);
+
+    // ── Cascade theo cây vị trí ──
+    /** Xóa mềm các biển thuộc những vị trí này cùng một delete_batch_id với cụm vị trí. */
+    void softDeleteByLocationIds(List<Long> locationIds, Long deletedBy, UUID batch);
+    /** Khôi phục các biển đã xóa theo cụm vị trí. Ném lỗi ràng buộc nếu mã bị trùng. */
+    void restoreByBatch(UUID batch);
+    /** Số biển đã xóa thuộc một cụm vị trí — để hiển thị trong thùng rác. */
+    long countByDeleteBatch(UUID batch);
+
     List<AssetTrashItem> findTrash(Long hospitalId);
     /** URL ảnh của các biển sắp bị dọn vĩnh viễn — để xóa khỏi MinIO trước khi xóa bản ghi. */
     List<String> findImageUrlsToPurge(Instant cutoff);

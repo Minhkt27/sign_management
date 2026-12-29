@@ -16,6 +16,8 @@ export interface LocationTrashView {
   rootName: string;
   rootCode: string;
   itemCount: number;
+  /** Số biển báo đã cascade vào thùng rác cùng cụm (khôi phục cụm sẽ mang lại cả chúng). */
+  assetCount: number;
   deletedAt: string;
   deletedByName: string | null;
   purgeAt: string;

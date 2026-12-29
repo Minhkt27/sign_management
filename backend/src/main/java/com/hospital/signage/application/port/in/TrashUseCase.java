@@ -17,6 +17,6 @@ public interface TrashUseCase {
     }
 
     record LocationTrashView(UUID batchId, String rootName, String rootCode, int itemCount,
-                             Instant deletedAt, String deletedByName, Instant purgeAt) {
+                             int assetCount, Instant deletedAt, String deletedByName, Instant purgeAt) {
     }
 }

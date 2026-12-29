@@ -76,7 +76,10 @@ export default function TrashPage() {
   };
 
   const handleRestoreLocation = (l: LocationTrashView) => {
-    const extra = l.itemCount > 1 ? ` (gồm ${l.itemCount} vị trí)` : '';
+    const parts: string[] = [];
+    if (l.itemCount > 1) parts.push(`${l.itemCount} vị trí`);
+    if (l.assetCount > 0) parts.push(`${l.assetCount} biển báo`);
+    const extra = parts.length > 0 ? ` (gồm ${parts.join(', ')})` : '';
     if (window.confirm(`Khôi phục vị trí "${l.rootName}"${extra} về sơ đồ?`)) {
       restoreLocationMutation.mutate(l.batchId);
     }
@@ -182,7 +185,10 @@ export default function TrashPage() {
                     <div className="text-xs text-slate-400">{l.rootCode}</div>
                   </TableCell>
                   <TableCell className="text-sm text-slate-600">
-                    {l.itemCount > 1 ? `${l.itemCount} vị trí (cả cây)` : '1 vị trí'}
+                    <div>{l.itemCount > 1 ? `${l.itemCount} vị trí (cả cây)` : '1 vị trí'}</div>
+                    {l.assetCount > 0 && (
+                      <div className="text-xs text-slate-400">kèm {l.assetCount} biển báo</div>
+                    )}
                   </TableCell>
                   <TableCell className="text-sm text-slate-600">{l.deletedByName ?? '—'}</TableCell>
                   <TableCell className="text-sm text-slate-500">{formatDate(l.deletedAt)}</TableCell>

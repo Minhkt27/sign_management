@@ -24,4 +24,6 @@ public interface AssetUseCase {
     List<AssetTrashItem> getAssetTrash(Long hospitalId);
     /** Khôi phục một biển từ thùng rác. Ném lỗi nếu mã đã bị dùng lại. */
     void restoreAsset(UUID id, Long callerHospitalId);
+    /** Số biển đã xóa kèm theo khi xóa một cụm vị trí — để hiển thị trong thùng rác. */
+    long countAssetsInBatch(UUID batchId);
 }

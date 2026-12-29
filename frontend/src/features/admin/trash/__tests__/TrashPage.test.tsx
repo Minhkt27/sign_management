@@ -32,7 +32,7 @@ const sampleTrash = {
       deletedByName: 'Nguyễn A', purgeAt: '2027-01-03T00:00:00Z' },
   ],
   locations: [
-    { batchId: 'b1', rootName: 'Khoa Nội', rootCode: 'KHOA_NOI', itemCount: 3,
+    { batchId: 'b1', rootName: 'Khoa Nội', rootCode: 'KHOA_NOI', itemCount: 3, assetCount: 2,
       deletedAt: '2026-12-20T00:00:00Z', deletedByName: 'Trần B', purgeAt: '2027-01-03T00:00:00Z' },
   ],
 };
@@ -62,8 +62,9 @@ describe('TrashPage', () => {
     expect(await screen.findByText('Biển sảnh')).toBeInTheDocument();
     expect(screen.getByText('BB-001')).toBeInTheDocument();
     expect(screen.getByText('Khoa Nội')).toBeInTheDocument();
-    // Cụm nhiều vị trí hiện rõ tổng số.
+    // Cụm nhiều vị trí hiện rõ tổng số + số biển cascade.
     expect(screen.getByText(/3 vị trí \(cả cây\)/)).toBeInTheDocument();
+    expect(screen.getByText(/kèm 2 biển báo/)).toBeInTheDocument();
   });
 
   it('bấm Khôi phục biển báo gọi service sau khi xác nhận', async () => {

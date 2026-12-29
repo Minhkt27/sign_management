@@ -7,6 +7,8 @@ export interface LocationDeleteImpact {
   name: string;
   descendantCount: number;
   descendantsByType: Record<string, number>;
+  /** Số biển báo sẽ vào thùng rác cùng (cascade — vẫn khôi phục được). */
+  assetCount: number;
   blockers: string[];
 }
 import { Location, LocationTreeNode } from '../shared/types';
@@ -41,7 +43,7 @@ export const locationService = {
     return response.data;
   },
 
-  /** withChildren: xoá cả vị trí con (server từ chối nếu trong cây còn biển báo / sơ đồ tầng). */
+  /** withChildren: xoá cả vị trí con (biển báo cascade vào thùng rác; server chỉ từ chối nếu còn sơ đồ tầng). */
   deleteLocation: async ({ id, withChildren = false }: { id: number; withChildren?: boolean }): Promise<void> => {
     await apiClient.delete(`/locations/${id}`, { params: withChildren ? { withChildren: true } : {} });
   },

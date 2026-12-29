@@ -277,7 +277,7 @@ export default function AssetTreePage() {
   const handleDeleteLocation = async (loc: Location) => {
     const hasChildren = locations.some(l => l.parentId === loc.id);
     if (!hasChildren) {
-      if (window.confirm(`Bạn có chắc chắn muốn xóa vị trí "${loc.name}"?`)) {
+      if (window.confirm(`Xóa vị trí "${loc.name}"?\n\nVị trí và các biển báo trong đó sẽ vào Thùng rác — có thể khôi phục lại.`)) {
         deleteLocMutation.mutate({ id: loc.id });
       }
       return;
@@ -290,7 +290,8 @@ export default function AssetTreePage() {
         return;
       }
       const breakdown = Object.entries(impact.descendantsByType).map(([type, n]) => `${n} ${type.toLowerCase()}`).join(', ');
-      if (window.confirm(`Xóa "${loc.name}" cùng ${impact.descendantCount} vị trí con bên trong (${breakdown})?\n\nKhông thể hoàn tác.`)) {
+      const assetNote = impact.assetCount > 0 ? ` và ${impact.assetCount} biển báo` : '';
+      if (window.confirm(`Xóa "${loc.name}" cùng ${impact.descendantCount} vị trí con bên trong (${breakdown})${assetNote}?\n\nTất cả sẽ vào Thùng rác — có thể khôi phục lại.`)) {
         deleteLocMutation.mutate({ id: loc.id, withChildren: true });
       }
     } catch (error) {

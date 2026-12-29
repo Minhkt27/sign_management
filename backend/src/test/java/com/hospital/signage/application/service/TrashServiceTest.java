@@ -43,10 +43,12 @@ class TrashServiceTest {
     @Test
     void getTrash_doiIdNguoiXoaSangTen_vaTinhHanTuDon() {
         Instant deletedAt = Instant.parse("2026-12-01T00:00:00Z");
+        UUID batchId = UUID.randomUUID();
         when(assetUseCase.getAssetTrash(1L)).thenReturn(List.of(
                 new AssetTrashItem(UUID.randomUUID(), "A-001", "Biển A", deletedAt, 7L)));
         when(locationUseCase.getLocationTrash(1L)).thenReturn(List.of(
-                new LocationTrashItem(UUID.randomUUID(), 30L, "KHOA", "Khoa Nội", 4, deletedAt, 8L)));
+                new LocationTrashItem(batchId, 30L, "KHOA", "Khoa Nội", 4, deletedAt, 8L)));
+        when(assetUseCase.countAssetsInBatch(batchId)).thenReturn(5L); // 5 biển cascade theo cụm
         when(userDatabasePort.findById(7L)).thenReturn(Optional.of(User.builder().id(7L).username("adminA").fullName("Nguyễn Văn A").build()));
         // Không có fullName → rơi về username.
         when(userDatabasePort.findById(8L)).thenReturn(Optional.of(User.builder().id(8L).username("tech1").fullName(" ").build()));
@@ -60,6 +62,7 @@ class TrashServiceTest {
         assertThat(contents.locations()).hasSize(1);
         assertThat(contents.locations().get(0).deletedByName()).isEqualTo("tech1");
         assertThat(contents.locations().get(0).itemCount()).isEqualTo(4);
+        assertThat(contents.locations().get(0).assetCount()).isEqualTo(5);
         assertThat(contents.locations().get(0).purgeAt()).isEqualTo(deletedAt.plus(Duration.ofDays(14)));
     }
 

@@ -144,6 +144,22 @@ public class AssetPersistenceAdapter implements AssetDatabasePort {
     }
 
     @Override
+    public void softDeleteByLocationIds(List<Long> locationIds, Long deletedBy, UUID batch) {
+        if (locationIds == null || locationIds.isEmpty()) return;
+        repository.softDeleteByLocationIds(locationIds, deletedBy, batch);
+    }
+
+    @Override
+    public void restoreByBatch(UUID batch) {
+        repository.restoreByBatch(batch);
+    }
+
+    @Override
+    public long countByDeleteBatch(UUID batch) {
+        return repository.countByDeleteBatch(batch);
+    }
+
+    @Override
     public List<com.hospital.signage.application.port.out.AssetTrashItem> findTrash(Long hospitalId) {
         return repository.findTrash(hospitalId).stream()
                 .map(r -> new com.hospital.signage.application.port.out.AssetTrashItem(

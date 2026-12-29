@@ -47,6 +47,7 @@ public class TrashService implements TrashUseCase {
 
         List<LocationTrashView> locations = locationItems.stream()
                 .map(l -> new LocationTrashView(l.batchId(), l.rootName(), l.rootCode(), l.itemCount(),
+                        (int) assetUseCase.countAssetsInBatch(l.batchId()),
                         l.deletedAt(), resolveName(l.deletedBy(), nameCache), purgeAt(l.deletedAt(), retention)))
                 .collect(Collectors.toList());
 

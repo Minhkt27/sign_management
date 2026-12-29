@@ -183,6 +183,11 @@ public class AssetService implements AssetUseCase {
     }
 
     @Override
+    public long countAssetsInBatch(UUID batchId) {
+        return assetDatabasePort.countByDeleteBatch(batchId);
+    }
+
+    @Override
     @Transactional
     public void restoreAsset(UUID id, Long callerHospitalId) {
         // RLS giới hạn theo viện của người gọi: admin viện khác sẽ không thấy → restore trả 0 dòng.
