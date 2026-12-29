@@ -17,7 +17,7 @@ set -eu
 # Bản sao lưu chứa mật khẩu và toàn bộ dữ liệu: chỉ root trên server được đọc.
 umask 077
 
-KEEP_DAYS="${BACKUP_KEEP_DAYS:-14}"
+KEEP_DAYS="${BACKUP_KEEP_DAYS:-30}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 WORK="/backups/.dang-sao-luu-$STAMP"
 DEST="/backups/$STAMP"

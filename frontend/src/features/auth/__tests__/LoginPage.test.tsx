@@ -107,4 +107,34 @@ describe('LoginPage', () => {
     await userEvent.click(screen.getByRole('button', { name: /đăng nhập/i }));
     expect(authServiceModule.authService.login).not.toHaveBeenCalled();
   });
+
+  it('asks for a 2FA code when required, then logs in with the code', async () => {
+    const { getUiModeFromToken } = await import('@/app/store/authStore');
+    vi.mocked(getUiModeFromToken).mockReturnValue('ADMIN');
+    vi.mocked(authServiceModule.authService.login)
+      .mockResolvedValueOnce({
+        token: '', refreshToken: '',
+        user: { id: 0, username: '', fullName: '', roleId: 0, customPermissions: [] },
+        twoFactorRequired: true,
+      })
+      .mockResolvedValueOnce({
+        token: 'tok', refreshToken: 'ref',
+        user: { id: 1, username: 'admin', fullName: 'Admin', roleId: 1, customPermissions: [] },
+      });
+
+    renderPage();
+    await userEvent.type(screen.getByPlaceholderText(/nhập tên đăng nhập/i), 'admin');
+    await userEvent.type(screen.getByPlaceholderText('••••••••'), 'password');
+    await userEvent.click(screen.getByRole('button', { name: /đăng nhập/i }));
+
+    // Bước 2 hiện ra: ô nhập mã + nút "Xác minh".
+    const codeInput = await screen.findByPlaceholderText(/mã 6 số/i);
+    await userEvent.type(codeInput, '123456');
+    await userEvent.click(screen.getByRole('button', { name: /xác minh/i }));
+
+    await waitFor(() =>
+      expect(authServiceModule.authService.login).toHaveBeenLastCalledWith('admin', 'password', '123456'),
+    );
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/admin/assets/tree'));
+  });
 });

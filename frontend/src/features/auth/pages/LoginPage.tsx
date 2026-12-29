@@ -12,16 +12,24 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  // Bước 2 (bảo mật 2 lớp): khi tài khoản bật 2FA, sau mật khẩu đúng sẽ hỏi mã.
+  const [needCode, setNeedCode] = useState(false);
+  const [code, setCode] = useState('');
 
-  const doLogin = async (u: string, p: string) => {
+  const doLogin = async (u: string, p: string, totpCode?: string) => {
     setLoading(true);
     setError('');
     try {
-      const res = await authService.login(u, p);
+      const res = await authService.login(u, p, totpCode);
+      if (res.twoFactorRequired) {
+        setNeedCode(true);
+        return;
+      }
       const uiMode = getUiModeFromToken(res.token);
       navigate(uiMode === 'TECHNICIAN' ? '/tech/dashboard' : '/admin/assets/tree');
     } catch (err: unknown) {
-      setError(getApiError(err, 'Tên đăng nhập hoặc mật khẩu không chính xác!'));
+      setError(getApiError(err,
+        totpCode ? 'Mã xác thực không đúng!' : 'Tên đăng nhập hoặc mật khẩu không chính xác!'));
     } finally {
       setLoading(false);
     }
@@ -29,8 +37,19 @@ export default function LoginPage() {
 
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
+    if (needCode) {
+      if (!code.trim()) return;
+      doLogin(username, password, code.trim());
+      return;
+    }
     if (!username || !password) return;
     doLogin(username, password);
+  };
+
+  const backToPassword = () => {
+    setNeedCode(false);
+    setCode('');
+    setError('');
   };
 
   return (
@@ -91,8 +110,9 @@ export default function LoginPage() {
                   type="text"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
+                  disabled={needCode}
                   placeholder="Nhập tên đăng nhập..."
-                  className="w-full px-4 py-3 text-base border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent placeholder-slate-400 text-slate-800 bg-slate-50 hover:border-slate-300 transition-colors"
+                  className="w-full px-4 py-3 text-base border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent placeholder-slate-400 text-slate-800 bg-slate-50 hover:border-slate-300 transition-colors disabled:opacity-60"
                 />
               </div>
 
@@ -105,8 +125,9 @@ export default function LoginPage() {
                     type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
+                    disabled={needCode}
                     placeholder="••••••••"
-                    className="w-full px-4 py-3 pr-11 text-base border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent placeholder-slate-400 text-slate-800 bg-slate-50 hover:border-slate-300 transition-colors"
+                    className="w-full px-4 py-3 pr-11 text-base border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent placeholder-slate-400 text-slate-800 bg-slate-50 hover:border-slate-300 transition-colors disabled:opacity-60"
                   />
                   <button
                     type="button"
@@ -120,6 +141,34 @@ export default function LoginPage() {
                 </div>
               </div>
 
+              {needCode && (
+                <div className="space-y-1.5">
+                  <label className="block text-sm font-semibold text-slate-700">
+                    Mã bảo mật 2 lớp
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="text"
+                    autoFocus
+                    autoComplete="one-time-code"
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    placeholder="Nhập mã 6 số từ ứng dụng"
+                    className="w-full px-4 py-3 text-base tracking-widest text-center border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent placeholder-slate-400 text-slate-800 bg-slate-50 hover:border-slate-300 transition-colors"
+                  />
+                  <p className="text-xs text-slate-500">
+                    Mở ứng dụng Authenticator và nhập mã đang hiện. Mất điện thoại? Nhập một mã khôi phục.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={backToPassword}
+                    className="text-xs font-medium text-blue-600 hover:text-blue-700"
+                  >
+                    ← Quay lại nhập mật khẩu
+                  </button>
+                </div>
+              )}
+
               {error && (
                 <div className="flex items-center space-x-2 bg-red-50 border border-red-200 rounded-xl px-4 py-3">
                   <svg className="w-4 h-4 text-red-500 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
@@ -131,7 +180,7 @@ export default function LoginPage() {
 
               <button
                 type="submit"
-                disabled={loading || !username || !password}
+                disabled={loading || !username || !password || (needCode && !code.trim())}
                 className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white font-semibold text-base py-3.5 rounded-xl transition-colors flex items-center justify-center space-x-2 mt-2"
               >
                 {loading ? (
@@ -140,10 +189,10 @@ export default function LoginPage() {
                       <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                       <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
                     </svg>
-                    <span>Đang đăng nhập...</span>
+                    <span>{needCode ? 'Đang xác minh...' : 'Đang đăng nhập...'}</span>
                   </>
                 ) : (
-                  <span>Đăng nhập</span>
+                  <span>{needCode ? 'Xác minh' : 'Đăng nhập'}</span>
                 )}
               </button>
             </form>

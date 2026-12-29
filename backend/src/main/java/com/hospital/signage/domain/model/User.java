@@ -31,6 +31,16 @@ public class User {
     private Boolean mustChangePassword = false;
     @JsonIgnore
     private String refreshToken;
+    /** Khóa bí mật TOTP (Base32). Không lộ ra ngoài. */
+    @JsonIgnore
+    private String totpSecret;
+    /** Đã bật 2FA thật chưa (có secret nhưng chưa xác nhận thì vẫn false). */
+    @Builder.Default
+    private Boolean totpEnabled = false;
+    /** Mã khôi phục đã BĂM; mỗi mã dùng một lần. Không lộ ra ngoài. */
+    @JsonIgnore
+    @Builder.Default
+    private List<String> totpRecoveryCodes = new ArrayList<>();
     private Instant createdAt;
     private Instant updatedAt;
 }
