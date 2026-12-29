@@ -277,7 +277,7 @@ export default function AssetTreePage() {
   const handleDeleteLocation = async (loc: Location) => {
     const hasChildren = locations.some(l => l.parentId === loc.id);
     if (!hasChildren) {
-      if (window.confirm(`Xóa vị trí "${loc.name}"?\n\nVị trí và các biển báo trong đó sẽ vào Thùng rác — có thể khôi phục lại.`)) {
+      if (window.confirm(`Xóa vị trí "${loc.name}"?\n\nVị trí cùng biển báo và sơ đồ tầng trong đó sẽ vào Thùng rác — có thể khôi phục lại.`)) {
         deleteLocMutation.mutate({ id: loc.id });
       }
       return;
@@ -290,8 +290,11 @@ export default function AssetTreePage() {
         return;
       }
       const breakdown = Object.entries(impact.descendantsByType).map(([type, n]) => `${n} ${type.toLowerCase()}`).join(', ');
-      const assetNote = impact.assetCount > 0 ? ` và ${impact.assetCount} biển báo` : '';
-      if (window.confirm(`Xóa "${loc.name}" cùng ${impact.descendantCount} vị trí con bên trong (${breakdown})${assetNote}?\n\nTất cả sẽ vào Thùng rác — có thể khôi phục lại.`)) {
+      const extras: string[] = [];
+      if (impact.assetCount > 0) extras.push(`${impact.assetCount} biển báo`);
+      if (impact.floorCount > 0) extras.push(`${impact.floorCount} sơ đồ tầng`);
+      const extraNote = extras.length > 0 ? ` và ${extras.join(', ')}` : '';
+      if (window.confirm(`Xóa "${loc.name}" cùng ${impact.descendantCount} vị trí con bên trong (${breakdown})${extraNote}?\n\nTất cả sẽ vào Thùng rác — có thể khôi phục lại.`)) {
         deleteLocMutation.mutate({ id: loc.id, withChildren: true });
       }
     } catch (error) {

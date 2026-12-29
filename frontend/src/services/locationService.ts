@@ -9,6 +9,8 @@ export interface LocationDeleteImpact {
   descendantsByType: Record<string, number>;
   /** Số biển báo sẽ vào thùng rác cùng (cascade — vẫn khôi phục được). */
   assetCount: number;
+  /** Số sơ đồ tầng sẽ vào thùng rác cùng (cascade — vẫn khôi phục được). */
+  floorCount: number;
   blockers: string[];
 }
 import { Location, LocationTreeNode } from '../shared/types';

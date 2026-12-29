@@ -3,6 +3,7 @@ package com.hospital.signage.application.service;
 import com.hospital.signage.application.port.out.AssetDatabasePort;
 import com.hospital.signage.application.port.out.FileStoragePort;
 import com.hospital.signage.application.port.out.LocationDatabasePort;
+import com.hospital.signage.application.port.out.MapDatabasePort;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -31,12 +32,13 @@ public class SoftDeleteMaintenance {
 
     private final AssetDatabasePort assetDatabasePort;
     private final LocationDatabasePort locationDatabasePort;
+    private final MapDatabasePort mapDatabasePort;
     private final FileStoragePort fileStoragePort;
 
     /** Kết quả một lượt dọn, để scheduler ghi log. */
-    public record PurgeResult(int assets, int locations) {
+    public record PurgeResult(int assets, int floors, int locations) {
         boolean isEmpty() {
-            return assets == 0 && locations == 0;
+            return assets == 0 && floors == 0 && locations == 0;
         }
     }
 
@@ -45,21 +47,26 @@ public class SoftDeleteMaintenance {
      *
      * <p>Thứ tự có chủ đích:
      * <ol>
-     *   <li>Lấy URL ảnh của các asset sắp dọn, rồi xóa ảnh khỏi MinIO <em>trước</em> khi xóa
+     *   <li>Lấy URL ảnh của các asset/sơ đồ sắp dọn, rồi xóa ảnh khỏi MinIO <em>trước</em> khi xóa
      *       bản ghi. Nếu xóa bản ghi lỗi và transaction rollback, ảnh đã mất nhưng bản ghi vẫn
      *       còn → lượt sau quét lại và thử lại (xóa MinIO vốn idempotent). Tránh để ảnh mồ côi
      *       (bản ghi mất nhưng ảnh còn kẹt trong MinIO mãi mãi).</li>
-     *   <li>Xóa asset trước location, vì {@code assets.location_id} tham chiếu {@code locations}.</li>
+     *   <li>Xóa asset và sơ đồ tầng TRƯỚC location, vì {@code assets.location_id} và
+     *       {@code map_floors.location_id} đều tham chiếu {@code locations}. Xóa sơ đồ tầng kéo
+     *       theo điểm/đường đi của nó (DB ON DELETE CASCADE).</li>
      * </ol>
      */
     @Transactional
     public PurgeResult purgeExpired(Instant cutoff) {
-        List<String> imageUrls = assetDatabasePort.findImageUrlsToPurge(cutoff);
-        imageUrls.forEach(this::deleteImageQuietly);
+        List<String> assetImages = assetDatabasePort.findImageUrlsToPurge(cutoff);
+        assetImages.forEach(this::deleteImageQuietly);
+        List<String> floorImages = mapDatabasePort.findFloorImageUrlsToPurge(cutoff);
+        floorImages.forEach(this::deleteImageQuietly);
 
         int assets = assetDatabasePort.purgeDeletedBefore(cutoff);
+        int floors = mapDatabasePort.purgeFloorsDeletedBefore(cutoff);
         int locations = locationDatabasePort.purgeDeletedBefore(cutoff);
-        return new PurgeResult(assets, locations);
+        return new PurgeResult(assets, floors, locations);
     }
 
     private void deleteImageQuietly(String imageUrl) {

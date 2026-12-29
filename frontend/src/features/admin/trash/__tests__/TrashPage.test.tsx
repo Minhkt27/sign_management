@@ -11,6 +11,7 @@ vi.mock('@/services/trashService', () => ({
     getTrash: vi.fn(),
     restoreAsset: vi.fn(),
     restoreLocation: vi.fn(),
+    restoreFloor: vi.fn(),
   },
 }));
 
@@ -32,8 +33,12 @@ const sampleTrash = {
       deletedByName: 'Nguyễn A', purgeAt: '2027-01-03T00:00:00Z' },
   ],
   locations: [
-    { batchId: 'b1', rootName: 'Khoa Nội', rootCode: 'KHOA_NOI', itemCount: 3, assetCount: 2,
+    { batchId: 'b1', rootName: 'Khoa Nội', rootCode: 'KHOA_NOI', itemCount: 3, assetCount: 2, floorCount: 1,
       deletedAt: '2026-12-20T00:00:00Z', deletedByName: 'Trần B', purgeAt: '2027-01-03T00:00:00Z' },
+  ],
+  floors: [
+    { id: 7, name: 'Sơ đồ Tầng 3', campus: false, nodeCount: 12,
+      deletedAt: '2026-12-20T00:00:00Z', deletedByName: 'Lê C', purgeAt: '2027-01-03T00:00:00Z' },
   ],
 };
 
@@ -54,7 +59,7 @@ describe('TrashPage', () => {
     mockPermissions.mockReturnValue(['ASSET_MANAGE', 'MAP_MANAGE']);
   });
 
-  it('hiển thị biển báo và vị trí trong thùng rác', async () => {
+  it('hiển thị biển báo, vị trí và sơ đồ trong thùng rác', async () => {
     vi.mocked(trashService.getTrash).mockResolvedValue(sampleTrash);
 
     renderPage();
@@ -62,13 +67,32 @@ describe('TrashPage', () => {
     expect(await screen.findByText('Biển sảnh')).toBeInTheDocument();
     expect(screen.getByText('BB-001')).toBeInTheDocument();
     expect(screen.getByText('Khoa Nội')).toBeInTheDocument();
-    // Cụm nhiều vị trí hiện rõ tổng số + số biển cascade.
+    // Cụm nhiều vị trí hiện rõ tổng số + số biển & sơ đồ cascade.
     expect(screen.getByText(/3 vị trí \(cả cây\)/)).toBeInTheDocument();
     expect(screen.getByText(/kèm 2 biển báo/)).toBeInTheDocument();
+    expect(screen.getByText(/kèm 1 sơ đồ tầng/)).toBeInTheDocument();
+    // Sơ đồ xóa lẻ hiện tên + số điểm.
+    expect(screen.getByText('Sơ đồ Tầng 3')).toBeInTheDocument();
+    expect(screen.getByText(/12 điểm/)).toBeInTheDocument();
+  });
+
+  it('bấm Khôi phục sơ đồ gọi service sau khi xác nhận', async () => {
+    vi.mocked(trashService.getTrash).mockResolvedValue({ assets: [], locations: [], floors: sampleTrash.floors });
+    vi.mocked(trashService.restoreFloor).mockResolvedValue();
+    vi.stubGlobal('confirm', vi.fn(() => true));
+
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('Sơ đồ Tầng 3');
+    await user.click(screen.getByRole('button', { name: /khôi phục/i }));
+
+    await waitFor(() => expect(trashService.restoreFloor).toHaveBeenCalled());
+    expect(vi.mocked(trashService.restoreFloor).mock.calls[0][0]).toBe(7);
+    vi.unstubAllGlobals();
   });
 
   it('bấm Khôi phục biển báo gọi service sau khi xác nhận', async () => {
-    vi.mocked(trashService.getTrash).mockResolvedValue({ assets: sampleTrash.assets, locations: [] });
+    vi.mocked(trashService.getTrash).mockResolvedValue({ assets: sampleTrash.assets, locations: [], floors: [] });
     vi.mocked(trashService.restoreAsset).mockResolvedValue();
     vi.stubGlobal('confirm', vi.fn(() => true));
 
@@ -86,7 +110,7 @@ describe('TrashPage', () => {
   it('ẩn nút khôi phục khi thiếu quyền tương ứng', async () => {
     // Chỉ có quyền quản lý vị trí → không được khôi phục biển báo.
     mockPermissions.mockReturnValue(['MAP_MANAGE']);
-    vi.mocked(trashService.getTrash).mockResolvedValue({ assets: sampleTrash.assets, locations: [] });
+    vi.mocked(trashService.getTrash).mockResolvedValue({ assets: sampleTrash.assets, locations: [], floors: [] });
 
     renderPage();
     await screen.findByText('Biển sảnh');
@@ -95,7 +119,7 @@ describe('TrashPage', () => {
   });
 
   it('hiển thị trạng thái trống khi thùng rác rỗng', async () => {
-    vi.mocked(trashService.getTrash).mockResolvedValue({ assets: [], locations: [] });
+    vi.mocked(trashService.getTrash).mockResolvedValue({ assets: [], locations: [], floors: [] });
 
     renderPage();
 

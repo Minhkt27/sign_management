@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Trash2, Signpost, FolderTree, RotateCcw, Clock } from 'lucide-react';
-import { trashService, AssetTrashView, LocationTrashView } from '@/services/trashService';
+import { Trash2, Signpost, FolderTree, RotateCcw, Clock, Map } from 'lucide-react';
+import { trashService, AssetTrashView, LocationTrashView, FloorTrashView } from '@/services/trashService';
 import { useAdminStore } from '@/app/store/adminStore';
 import { authStore, getPermissionsFromToken } from '@/app/store/authStore';
 import { getApiError } from '@/shared/helpers/apiError';
@@ -39,6 +39,7 @@ export default function TrashPage() {
   const permissions = getPermissionsFromToken(authStore.getToken());
   const canRestoreAsset = permissions.includes('ASSET_MANAGE');
   const canRestoreLocation = permissions.includes('MAP_MANAGE');
+  const canRestoreFloor = permissions.includes('MAP_MANAGE');
 
   const { data, isLoading } = useQuery({
     queryKey: ['trash', hospitalIdParam],
@@ -47,6 +48,7 @@ export default function TrashPage() {
 
   const assets = data?.assets ?? [];
   const locations = data?.locations ?? [];
+  const floors = data?.floors ?? [];
 
   const restoreAssetMutation = useMutation({
     mutationFn: trashService.restoreAsset,
@@ -65,8 +67,20 @@ export default function TrashPage() {
       queryClient.invalidateQueries({ queryKey: ['trash'] });
       queryClient.invalidateQueries({ queryKey: ['locations'] });
       queryClient.invalidateQueries({ queryKey: ['locationTree'] });
+      queryClient.invalidateQueries({ queryKey: ['mapFloors'] });
     },
     onError: (e: unknown) => toast.error(getApiError(e, 'Không thể khôi phục vị trí.')),
+  });
+
+  const restoreFloorMutation = useMutation({
+    mutationFn: trashService.restoreFloor,
+    onSuccess: () => {
+      toast.success('Đã khôi phục sơ đồ.');
+      queryClient.invalidateQueries({ queryKey: ['trash'] });
+      queryClient.invalidateQueries({ queryKey: ['mapFloors'] });
+      queryClient.invalidateQueries({ queryKey: ['campusMap'] });
+    },
+    onError: (e: unknown) => toast.error(getApiError(e, 'Không thể khôi phục sơ đồ.')),
   });
 
   const handleRestoreAsset = (a: AssetTrashView) => {
@@ -79,20 +93,29 @@ export default function TrashPage() {
     const parts: string[] = [];
     if (l.itemCount > 1) parts.push(`${l.itemCount} vị trí`);
     if (l.assetCount > 0) parts.push(`${l.assetCount} biển báo`);
+    if (l.floorCount > 0) parts.push(`${l.floorCount} sơ đồ tầng`);
     const extra = parts.length > 0 ? ` (gồm ${parts.join(', ')})` : '';
     if (window.confirm(`Khôi phục vị trí "${l.rootName}"${extra} về sơ đồ?`)) {
       restoreLocationMutation.mutate(l.batchId);
     }
   };
 
-  const isEmpty = !isLoading && assets.length === 0 && locations.length === 0;
+  const handleRestoreFloor = (f: FloorTrashView) => {
+    const extra = f.nodeCount > 0 ? ` (kèm ${f.nodeCount} điểm)` : '';
+    if (window.confirm(`Khôi phục "${f.name}"${extra}?`)) {
+      restoreFloorMutation.mutate(f.id);
+    }
+  };
+
+  const isEmpty = !isLoading && assets.length === 0 && locations.length === 0 && floors.length === 0;
 
   return (
     <div className="space-y-8">
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
         <StatCard label="Biển báo đã xóa" value={assets.length} icon={<Signpost size={24} />} iconBg="bg-blue-50 text-blue-600" />
         <StatCard label="Vị trí đã xóa" value={locations.length} icon={<FolderTree size={24} />} iconBg="bg-violet-50 text-violet-600" />
-        <StatCard label="Tổng mục trong thùng rác" value={assets.length + locations.length} valueColor="text-slate-400" icon={<Trash2 size={24} />} iconBg="bg-slate-100 text-slate-400" />
+        <StatCard label="Sơ đồ đã xóa" value={floors.length} icon={<Map size={24} />} iconBg="bg-emerald-50 text-emerald-600" />
+        <StatCard label="Tổng mục trong thùng rác" value={assets.length + locations.length + floors.length} valueColor="text-slate-400" icon={<Trash2 size={24} />} iconBg="bg-slate-100 text-slate-400" />
       </div>
 
       <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
@@ -189,6 +212,9 @@ export default function TrashPage() {
                     {l.assetCount > 0 && (
                       <div className="text-xs text-slate-400">kèm {l.assetCount} biển báo</div>
                     )}
+                    {l.floorCount > 0 && (
+                      <div className="text-xs text-slate-400">kèm {l.floorCount} sơ đồ tầng</div>
+                    )}
                   </TableCell>
                   <TableCell className="text-sm text-slate-600">{l.deletedByName ?? '—'}</TableCell>
                   <TableCell className="text-sm text-slate-500">{formatDate(l.deletedAt)}</TableCell>
@@ -200,6 +226,54 @@ export default function TrashPage() {
                         size="sm"
                         onClick={() => handleRestoreLocation(l)}
                         disabled={restoreLocationMutation.isPending}
+                        className="gap-1.5"
+                      >
+                        <RotateCcw size={15} /> Khôi phục
+                      </Button>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </section>
+      )}
+
+      {!isLoading && floors.length > 0 && (
+        <section className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+          <div className="px-6 py-4 border-b border-slate-100 flex items-center gap-2">
+            <Map size={18} className="text-emerald-600" />
+            <h3 className="font-bold text-slate-800">Sơ đồ đã xóa</h3>
+          </div>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Sơ đồ</TableHead>
+                <TableHead>Số điểm</TableHead>
+                <TableHead>Người xóa</TableHead>
+                <TableHead>Ngày xóa</TableHead>
+                <TableHead>Thời hạn</TableHead>
+                <TableHead className="text-right">Thao tác</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {floors.map((f) => (
+                <TableRow key={f.id}>
+                  <TableCell>
+                    <div className="font-semibold text-slate-800">{f.name}</div>
+                    {f.campus && <div className="text-xs text-slate-400">Sơ đồ tổng thể</div>}
+                  </TableCell>
+                  <TableCell className="text-sm text-slate-600">{f.nodeCount} điểm</TableCell>
+                  <TableCell className="text-sm text-slate-600">{f.deletedByName ?? '—'}</TableCell>
+                  <TableCell className="text-sm text-slate-500">{formatDate(f.deletedAt)}</TableCell>
+                  <TableCell><DaysLeftBadge purgeAt={f.purgeAt} /></TableCell>
+                  <TableCell className="text-right">
+                    {canRestoreFloor && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleRestoreFloor(f)}
+                        disabled={restoreFloorMutation.isPending}
                         className="gap-1.5"
                       >
                         <RotateCcw size={15} /> Khôi phục

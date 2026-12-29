@@ -32,6 +32,7 @@ class LocationServiceTest {
     @Mock private LocationDatabasePort locationDatabasePort;
     @Mock private AssetDatabasePort assetDatabasePort;
     @Mock private MapDatabasePort mapDatabasePort;
+    @Mock private MapGraphCache mapGraphCache;
 
     @InjectMocks private LocationService locationService;
 
@@ -62,33 +63,32 @@ class LocationServiceTest {
         verify(locationDatabasePort, never()).deleteById(any());
     }
 
-    // Sơ đồ tầng cũng chặn xoá (map_floors.location_id là NOT NULL, không có ON DELETE) nhưng
-    // trước đây không được kiểm tra, nên khoá ngoại ném ra câu chung chung về "liên kết dữ
-    // liệu" và người dùng không đoán được là vướng sơ đồ.
+    // Phase 1b: sơ đồ tầng KHÔNG còn chặn xoá — theo vị trí vào thùng rác (cascade) cùng một
+    // delete_batch_id, và làm mới cache tìm đường.
     @Test
-    void viTriConSoDoTang_baoRoLaVuongSoDo() {
-        when(mapDatabasePort.findFloorByLocationId(LOCATION_ID))
-                .thenReturn(Optional.of(MapFloor.builder().id(3L).locationId(LOCATION_ID).build()));
+    void viTriCoSoDoTang_cascadeVaoThungRac_khongChan() {
+        when(mapDatabasePort.findActiveFloorIdsByLocationIds(List.of(LOCATION_ID))).thenReturn(List.of(3L));
 
-        assertThatThrownBy(() -> locationService.deleteLocation(LOCATION_ID, HOSPITAL_ID))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("sơ đồ tầng");
+        locationService.deleteLocation(LOCATION_ID, HOSPITAL_ID);
 
+        org.mockito.ArgumentCaptor<UUID> locBatch = org.mockito.ArgumentCaptor.forClass(UUID.class);
+        org.mockito.ArgumentCaptor<UUID> floorBatch = org.mockito.ArgumentCaptor.forClass(UUID.class);
+        verify(locationDatabasePort).softDeleteBatch(eq(List.of(LOCATION_ID)), isNull(), locBatch.capture());
+        verify(mapDatabasePort).softDeleteFloorsCascade(eq(List.of(3L)), isNull(), floorBatch.capture());
+        assertThat(floorBatch.getValue()).isEqualTo(locBatch.getValue());
+        verify(mapGraphCache).invalidateAll();
         verify(locationDatabasePort, never()).deleteById(any());
     }
 
-    // Liệt kê hết thứ CHẶN trong một lần thay vì báo từng cái. Biển báo KHÔNG còn chặn (sẽ
-    // cascade vào thùng rác) — chỉ vị trí con và sơ đồ tầng mới chặn.
+    // Chỉ vị trí con trực thuộc còn chặn xoá lẻ (phải xoá cả cây). Biển báo và sơ đồ tầng không chặn.
     @Test
-    void nhieuThuDangVuong_lietKeTatCaTrongMotLan() {
+    void viTriConTrucThuoc_chanXoaLe() {
         when(locationDatabasePort.countByParentId(LOCATION_ID)).thenReturn(2L);
-        when(mapDatabasePort.findFloorByLocationId(LOCATION_ID))
-                .thenReturn(Optional.of(MapFloor.builder().id(3L).locationId(LOCATION_ID).build()));
 
         assertThatThrownBy(() -> locationService.deleteLocation(LOCATION_ID, HOSPITAL_ID))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("2 vị trí con")
-                .hasMessageContaining("sơ đồ tầng");
+                .hasMessageContaining("2 vị trí con");
+        verify(locationDatabasePort, never()).softDeleteBatch(any(), any(), any());
         verify(locationDatabasePort, never()).deleteById(any());
     }
 
@@ -172,14 +172,26 @@ class LocationServiceTest {
         verify(locationDatabasePort, never()).deleteById(any());
     }
 
+    // Phase 1b: sơ đồ tầng trong cây KHÔNG còn chặn — cả cây + sơ đồ (kèm điểm/đường đi) vào
+    // thùng rác cùng MỘT batch; preview chỉ báo số sơ đồ, blockers rỗng.
     @Test
-    void xoaCaCay_conSoDoTang_biChan() {
+    void xoaCaCay_conSoDoTang_cascadeVaoThungRac() {
         seedTree();
         when(mapDatabasePort.findFloorByLocationId(31L)).thenReturn(Optional.of(new MapFloor()));
+        when(mapDatabasePort.findActiveFloorIdsByLocationIds(any())).thenReturn(List.of(7L));
 
-        assertThat(locationService.getDeleteImpact(30L, HOSPITAL_ID).blockers()).containsExactly("1 sơ đồ tầng");
-        assertThatThrownBy(() -> locationService.deleteLocationTree(30L, HOSPITAL_ID))
-                .isInstanceOf(IllegalArgumentException.class);
+        var impact = locationService.getDeleteImpact(30L, HOSPITAL_ID);
+        assertThat(impact.blockers()).isEmpty();
+        assertThat(impact.floorCount()).isEqualTo(1);
+
+        locationService.deleteLocationTree(30L, HOSPITAL_ID);
+
+        org.mockito.ArgumentCaptor<UUID> locBatch = org.mockito.ArgumentCaptor.forClass(UUID.class);
+        org.mockito.ArgumentCaptor<UUID> floorBatch = org.mockito.ArgumentCaptor.forClass(UUID.class);
+        verify(locationDatabasePort).softDeleteBatch(any(), isNull(), locBatch.capture());
+        verify(mapDatabasePort).softDeleteFloorsCascade(eq(List.of(7L)), isNull(), floorBatch.capture());
+        assertThat(floorBatch.getValue()).isEqualTo(locBatch.getValue());
+        verify(mapGraphCache).invalidateAll();
         verify(locationDatabasePort, never()).deleteById(any());
     }
 
@@ -204,8 +216,10 @@ class LocationServiceTest {
         locationService.restoreLocationBatch(batch, HOSPITAL_ID);
 
         verify(locationDatabasePort).restoreBatch(batch);
-        // Khôi phục cụm phải mang theo cả biển báo đã cascade vào thùng rác cùng cụm.
+        // Khôi phục cụm phải mang theo cả biển báo và sơ đồ tầng đã cascade vào thùng rác cùng cụm.
         verify(assetDatabasePort).restoreByBatch(batch);
+        verify(mapDatabasePort).restoreFloorsByBatch(batch);
+        verify(mapGraphCache).invalidateAll();
     }
 
     @Test

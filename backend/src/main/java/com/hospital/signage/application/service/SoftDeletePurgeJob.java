@@ -35,8 +35,8 @@ public class SoftDeletePurgeJob {
             SoftDeleteMaintenance.PurgeResult result =
                     HospitalContext.runAsSystem(() -> maintenance.purgeExpired(cutoff));
             if (!result.isEmpty()) {
-                log.info("Dọn thùng rác: xóa vĩnh viễn {} biển báo, {} vị trí (quá {} ngày).",
-                        result.assets(), result.locations(), retentionDays);
+                log.info("Dọn thùng rác: xóa vĩnh viễn {} biển báo, {} sơ đồ tầng, {} vị trí (quá {} ngày).",
+                        result.assets(), result.floors(), result.locations(), retentionDays);
             }
         } catch (Exception e) {
             // Nuốt lỗi để scheduler không chết — lượt sau thử lại.

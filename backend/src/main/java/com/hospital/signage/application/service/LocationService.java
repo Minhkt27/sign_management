@@ -22,6 +22,7 @@ public class LocationService implements LocationUseCase {
     private final LocationDatabasePort locationDatabasePort;
     private final AssetDatabasePort assetDatabasePort;
     private final com.hospital.signage.application.port.out.MapDatabasePort mapDatabasePort;
+    private final MapGraphCache mapGraphCache;
 
     @Override
     @Transactional
@@ -96,32 +97,32 @@ public class LocationService implements LocationUseCase {
                 .orElseThrow(() -> new IllegalArgumentException("Location not found"));
         assertSameHospital(existing, callerHospitalId);
 
-        // Liệt kê hết mọi thứ đang vướng trong một lần thay vì báo từng cái: dọn xong vị trí
-        // con rồi mới biết còn biển báo, dọn xong biển báo rồi mới biết còn sơ đồ tầng — mỗi
-        // vòng lại phải thử xoá lại mới biết còn gì.
-        List<String> blockers = new ArrayList<>();
+        // Chỉ vị trí con trực thuộc còn chặn xoá lẻ (phải xoá cả cây mới được). Biển báo và sơ đồ
+        // tầng không còn chặn — chúng theo vị trí vào thùng rác (cascade) và khôi phục cùng cụm.
         long childCount = locationDatabasePort.countByParentId(id);
-        // map_floors.location_id là NOT NULL và không có ON DELETE, nên sơ đồ tầng vẫn chặn xoá
-        // (phần Map chưa đưa vào xóa mềm — để Phase 1b). Thiếu bước kiểm tra này thì khoá ngoại
-        // ném ra câu chung chung về "liên kết dữ liệu" và người dùng không đoán được là vướng sơ đồ.
-        boolean hasFloorPlan = mapDatabasePort.findFloorByLocationId(id).isPresent();
-
-        if (childCount > 0) blockers.add(childCount + " vị trí con trực thuộc");
-        if (hasFloorPlan) blockers.add("1 sơ đồ tầng");
-
-        if (!blockers.isEmpty()) {
+        if (childCount > 0) {
             throw new IllegalArgumentException(
-                    "Không thể xóa vị trí này vì vẫn còn " + String.join(", ", blockers)
+                    "Không thể xóa vị trí này vì vẫn còn " + childCount + " vị trí con trực thuộc"
                     + ". Vui lòng chuyển hoặc xóa các dữ liệu đó trước.");
         }
 
-        // Xóa mềm (thùng rác): vị trí + các biển báo trong đó cùng một delete_batch_id để khôi
-        // phục nguyên vẹn. Biển không còn là lý do chặn — chúng theo vị trí vào thùng rác.
+        // Xóa mềm (thùng rác): vị trí + biển báo + sơ đồ tầng (kèm điểm/đường đi) cùng một
+        // delete_batch_id để khôi phục nguyên vẹn.
         UUID batch = UUID.randomUUID();
         Long userId = com.hospital.signage.infrastructure.security.SecurityUtils.getCurrentUserId();
         locationDatabasePort.softDeleteBatch(List.of(id), userId, batch);
         assetDatabasePort.softDeleteByLocationIds(List.of(id), userId, batch);
-        log.info("Location {} moved to trash (with its assets)", id);
+        cascadeSoftDeleteFloors(List.of(id), userId, batch);
+        log.info("Location {} moved to trash (with its assets and floor plans)", id);
+    }
+
+    /** Xóa mềm các sơ đồ tầng gắn với các vị trí này theo batch của cụm; làm mới cache tìm đường. */
+    private void cascadeSoftDeleteFloors(List<Long> locationIds, Long userId, UUID batch) {
+        List<Long> floorIds = mapDatabasePort.findActiveFloorIdsByLocationIds(locationIds);
+        if (!floorIds.isEmpty()) {
+            mapDatabasePort.softDeleteFloorsCascade(floorIds, userId, batch);
+            mapGraphCache.invalidateAll();
+        }
     }
 
     @Override
@@ -223,14 +224,16 @@ public class LocationService implements LocationUseCase {
             throw new IllegalArgumentException("Không thể xóa \"" + root.getName() + "\" vì trong đó vẫn còn "
                     + String.join(", ", impact.blockers()) + ". Vui lòng chuyển hoặc xóa các dữ liệu đó trước.");
         }
-        // Xóa mềm cả cụm (vị trí + biển báo trong đó) với một delete_batch_id chung → khôi phục
-        // nguyên vẹn cả cây lẫn biển sau này. Biển theo cây vào thùng rác, không còn chặn xoá.
+        // Xóa mềm cả cụm (vị trí + biển báo + sơ đồ tầng) với một delete_batch_id chung → khôi
+        // phục nguyên vẹn cả cây sau này. Biển báo và sơ đồ theo cây vào thùng rác, không còn chặn xoá.
         UUID batch = UUID.randomUUID();
         Long userId = com.hospital.signage.infrastructure.security.SecurityUtils.getCurrentUserId();
         List<Long> ids = subtree.stream().map(Location::getId).collect(Collectors.toList());
         locationDatabasePort.softDeleteBatch(ids, userId, batch);
         assetDatabasePort.softDeleteByLocationIds(ids, userId, batch);
-        log.warn("Location {} '{}' moved to trash with {} descendant(s) and their assets", id, root.getName(), subtree.size() - 1);
+        cascadeSoftDeleteFloors(ids, userId, batch);
+        log.warn("Location {} '{}' moved to trash with {} descendant(s), their assets and floor plans",
+                id, root.getName(), subtree.size() - 1);
     }
 
     @Override
@@ -250,18 +253,21 @@ public class LocationService implements LocationUseCase {
         boolean restored;
         try {
             restored = locationDatabasePort.restoreBatch(batchId);
-            // Khôi phục luôn các biển đã theo cụm vào thùng rác (cùng transaction → cùng thành
-            // công hoặc cùng rollback). Mã biển trùng cũng ném DataIntegrityViolationException.
+            // Khôi phục luôn biển báo và sơ đồ tầng (kèm điểm/đường đi) đã theo cụm vào thùng rác
+            // (cùng transaction → cùng thành công hoặc cùng rollback). Mã trùng ném DataIntegrityViolationException.
             assetDatabasePort.restoreByBatch(batchId);
+            mapDatabasePort.restoreFloorsByBatch(batchId);
         } catch (org.springframework.dao.DataIntegrityViolationException e) {
             throw new IllegalStateException(
-                    "Không thể khôi phục: mã vị trí hoặc mã biển báo đã được dùng cho mục khác. "
-                    + "Hãy đổi mã của mục đang dùng rồi thử lại.");
+                    "Không thể khôi phục: mã vị trí, mã biển báo hoặc sơ đồ tầng đã được dùng cho mục khác. "
+                    + "Hãy đổi/xóa mục đang dùng rồi thử lại.");
         }
         if (!restored) {
             throw new IllegalArgumentException("Không tìm thấy mục cần khôi phục trong thùng rác.");
         }
-        log.info("Location batch {} restored from trash (with its assets)", batchId);
+        // Sơ đồ có thể vừa được khôi phục → làm mới cache tìm đường.
+        mapGraphCache.invalidateAll();
+        log.info("Location batch {} restored from trash (with its assets and floor plans)", batchId);
     }
 
     /** Vị trí gốc + mọi vị trí con cháu, cha luôn đứng trước con. */
@@ -291,12 +297,12 @@ public class LocationService implements LocationUseCase {
             assets += assetDatabasePort.countByLocationId(l.getId());
             if (mapDatabasePort.findFloorByLocationId(l.getId()).isPresent()) floorPlans++;
         }
-        // Biển báo KHÔNG còn chặn xoá — chúng theo cây vào thùng rác (cascade) và khôi phục cùng
-        // cụm. Chỉ sơ đồ tầng còn chặn (Map chưa đưa vào xóa mềm — Phase 1b). assetCount để hộp
-        // xác nhận báo trước sẽ có bao nhiêu biển cùng vào thùng rác.
+        // Biển báo và sơ đồ tầng KHÔNG còn chặn xoá — chúng theo cây vào thùng rác (cascade) và
+        // khôi phục cùng cụm. blockers rỗng = xóa được. assetCount/floorCount để hộp xác nhận báo
+        // trước sẽ có bao nhiêu biển và sơ đồ cùng vào thùng rác.
         List<String> blockers = new ArrayList<>();
-        if (floorPlans > 0) blockers.add(floorPlans + " sơ đồ tầng");
-        return new DeleteImpact(root.getId(), root.getName(), subtree.size() - 1, byType, (int) assets, blockers);
+        return new DeleteImpact(root.getId(), root.getName(), subtree.size() - 1, byType,
+                (int) assets, floorPlans, blockers);
     }
 
     private static String typeLabel(LocationType type) {

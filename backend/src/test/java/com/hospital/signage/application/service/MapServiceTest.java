@@ -17,6 +17,9 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -151,13 +154,15 @@ class MapServiceTest {
 
     // ── Vòng đời cache đồ thị ──────────────────────────────────────────────
 
-    // deleteFloor từng là hàm DUY NHẤT quên xoá cache: tầng bị xoá kéo theo node/edge trong
-    // database, nhưng đồ thị trong bộ nhớ vẫn giữ, nên tìm đường tiếp tục dẫn qua tầng đã xoá.
+    // Phase 1b: xoá sơ đồ nay là XÓA MỀM (vào thùng rác) — sơ đồ + điểm + đường đi cùng một
+    // batch. Vẫn phải làm mới cache: @SQLRestriction ẩn chúng khỏi truy vấn tìm đường, nhưng đồ
+    // thị trong bộ nhớ vẫn giữ nên tìm đường tiếp tục dẫn qua tầng đã xoá nếu không invalidate.
     @Test
-    void xoaSoDoTang_phaiXoaCacheDoThi() {
+    void xoaSoDoTang_xoaMemCascade_vaXoaCacheDoThi() {
         mapService.deleteFloor(10L, VIEN_A);
 
-        verify(mapDatabasePort).deleteFloorById(10L);
+        verify(mapDatabasePort).softDeleteFloorsCascade(eq(java.util.List.of(10L)), isNull(), any(UUID.class));
+        verify(mapDatabasePort, org.mockito.Mockito.never()).deleteFloorById(any());
         verify(mapGraphCache).invalidateAll();
     }
 

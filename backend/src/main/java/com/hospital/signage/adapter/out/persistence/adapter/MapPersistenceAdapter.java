@@ -7,12 +7,14 @@ import com.hospital.signage.adapter.out.persistence.repository.MapEdgeRepository
 import com.hospital.signage.adapter.out.persistence.repository.MapFloorRepository;
 import com.hospital.signage.adapter.out.persistence.repository.MapNodeRepository;
 import com.hospital.signage.application.port.out.MapDatabasePort;
+import com.hospital.signage.application.port.out.FloorTrashItem;
 import com.hospital.signage.domain.model.MapEdge;
 import com.hospital.signage.domain.model.MapFloor;
 import com.hospital.signage.domain.model.MapNode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -69,6 +71,59 @@ public class MapPersistenceAdapter implements MapDatabasePort {
     @Override
     public void deleteFloorById(Long id) {
         floorRepository.deleteById(id);
+    }
+
+    // ── Thùng rác sơ đồ (xóa mềm) ────────────────────────────────────────────
+
+    @Override
+    public List<Long> findActiveFloorIdsByLocationIds(List<Long> locationIds) {
+        if (locationIds == null || locationIds.isEmpty()) return List.of();
+        return floorRepository.findActiveFloorIdsByLocationIds(locationIds);
+    }
+
+    @Override
+    public void softDeleteFloorsCascade(List<Long> floorIds, Long deletedBy, UUID batch) {
+        if (floorIds == null || floorIds.isEmpty()) return;
+        // Thứ tự: cạnh → điểm → sơ đồ. Subquery chọn điểm theo floor_id nên không phụ thuộc
+        // điểm đã bị đánh dấu xóa hay chưa; dù vậy vẫn xóa cạnh trước cho rõ ràng.
+        edgeRepository.softDeleteByFloorIds(floorIds, deletedBy, batch);
+        nodeRepository.softDeleteByFloorIds(floorIds, deletedBy, batch);
+        floorRepository.softDeleteByIds(floorIds, deletedBy, batch);
+    }
+
+    @Override
+    public void restoreFloorsByBatch(UUID batch) {
+        floorRepository.restoreByBatch(batch);
+        nodeRepository.restoreByBatch(batch);
+        edgeRepository.restoreByBatch(batch);
+    }
+
+    @Override
+    public UUID findDeleteBatchByFloorId(Long floorId) {
+        return floorRepository.findDeleteBatchByFloorId(floorId);
+    }
+
+    @Override
+    public long countFloorsByBatch(UUID batch) {
+        return floorRepository.countByDeleteBatch(batch);
+    }
+
+    @Override
+    public List<FloorTrashItem> findFloorTrash(Long hospitalId) {
+        return floorRepository.findTrash(hospitalId).stream()
+                .map(r -> new FloorTrashItem(r.getId(), r.getTitle(), r.getLocationName(), r.getCampus(),
+                        r.getNodeCount(), r.getDeletedAt(), r.getDeletedBy()))
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    public List<String> findFloorImageUrlsToPurge(Instant cutoff) {
+        return floorRepository.findImageUrlsToPurge(cutoff);
+    }
+
+    @Override
+    public int purgeFloorsDeletedBefore(Instant cutoff) {
+        return floorRepository.purgeDeletedBefore(cutoff);
     }
 
     // ── Node ───────────────────────────────────────────────────────────────

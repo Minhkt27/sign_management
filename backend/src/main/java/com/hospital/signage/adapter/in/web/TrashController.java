@@ -2,6 +2,7 @@ package com.hospital.signage.adapter.in.web;
 
 import com.hospital.signage.application.port.in.AssetUseCase;
 import com.hospital.signage.application.port.in.LocationUseCase;
+import com.hospital.signage.application.port.in.MapUseCase;
 import com.hospital.signage.application.port.in.TrashUseCase;
 import com.hospital.signage.infrastructure.security.SecurityUtils;
 import io.swagger.v3.oas.annotations.Operation;
@@ -26,6 +27,7 @@ public class TrashController {
     private final TrashUseCase trashUseCase;
     private final AssetUseCase assetUseCase;
     private final LocationUseCase locationUseCase;
+    private final MapUseCase mapUseCase;
 
     @Operation(summary = "Danh sách mục trong thùng rác của viện")
     @PreAuthorize("hasAnyAuthority('ASSET_MANAGE','MAP_MANAGE')")
@@ -50,6 +52,14 @@ public class TrashController {
     @PostMapping("/locations/{batchId}/restore")
     public ResponseEntity<Void> restoreLocation(@PathVariable UUID batchId) {
         locationUseCase.restoreLocationBatch(batchId, SecurityUtils.getCurrentHospitalId());
+        return ResponseEntity.ok().build();
+    }
+
+    @Operation(summary = "Khôi phục một sơ đồ tầng (kèm điểm/đường đi) từ thùng rác")
+    @PreAuthorize("hasAuthority('MAP_MANAGE')")
+    @PostMapping("/floors/{id}/restore")
+    public ResponseEntity<Void> restoreFloor(@PathVariable Long id) {
+        mapUseCase.restoreFloor(id, SecurityUtils.getCurrentHospitalId());
         return ResponseEntity.ok().build();
     }
 }

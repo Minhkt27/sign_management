@@ -9,7 +9,8 @@ public interface TrashUseCase {
 
     TrashContents getTrash(Long hospitalId);
 
-    record TrashContents(List<AssetTrashView> assets, List<LocationTrashView> locations) {
+    record TrashContents(List<AssetTrashView> assets, List<LocationTrashView> locations,
+                         List<FloorTrashView> floors) {
     }
 
     record AssetTrashView(UUID id, String code, String name,
@@ -17,6 +18,11 @@ public interface TrashUseCase {
     }
 
     record LocationTrashView(UUID batchId, String rootName, String rootCode, int itemCount,
-                             int assetCount, Instant deletedAt, String deletedByName, Instant purgeAt) {
+                             int assetCount, int floorCount, Instant deletedAt, String deletedByName, Instant purgeAt) {
+    }
+
+    /** Một sơ đồ tầng xóa lẻ trong thùng rác. name đã resolve (tiêu đề / tên vị trí / "Sơ đồ tổng thể"). */
+    record FloorTrashView(Long id, String name, boolean campus, long nodeCount,
+                          Instant deletedAt, String deletedByName, Instant purgeAt) {
     }
 }

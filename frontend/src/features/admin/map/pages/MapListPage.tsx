@@ -124,7 +124,10 @@ export default function MapListPage() {
 
   const deleteCampusMutation = useMutation({
     mutationFn: () => mapService.deleteCampusFloor(hospitalIdParam),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['campusMap'] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['campusMap'] });
+      queryClient.invalidateQueries({ queryKey: ['trash'] });
+    },
     onError: (e: unknown) => toast.error(getApiError(e, 'Không thể xóa sơ đồ tổng thể')),
   });
 
@@ -164,7 +167,10 @@ export default function MapListPage() {
 
   const deleteMutation = useMutation({
     mutationFn: mapService.deleteFloor,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['mapFloors'] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['mapFloors'] });
+      queryClient.invalidateQueries({ queryKey: ['trash'] });
+    },
     onError: (e: unknown) => toast.error(getApiError(e, 'Không thể xóa sơ đồ')),
   });
 
@@ -204,7 +210,7 @@ export default function MapListPage() {
   };
 
   const handleDelete = (floor: MapFloor) => {
-    if (window.confirm('Xóa sơ đồ này và toàn bộ nodes/edges?')) {
+    if (window.confirm('Xóa sơ đồ này cùng toàn bộ điểm/đường đi?\n\nSơ đồ sẽ vào Thùng rác — có thể khôi phục lại.')) {
       deleteMutation.mutate(floor.id);
     }
   };
@@ -251,7 +257,7 @@ export default function MapListPage() {
                 <Pencil size={14} /> Chỉnh sửa
               </button>
               <button
-                onClick={() => { if (window.confirm('Xóa sơ đồ tổng thể và toàn bộ nodes/edges?')) deleteCampusMutation.mutate(); }}
+                onClick={() => { if (window.confirm('Xóa sơ đồ tổng thể cùng toàn bộ điểm/đường đi?\n\nSơ đồ sẽ vào Thùng rác — có thể khôi phục lại.')) deleteCampusMutation.mutate(); }}
                 className="p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg"
               >
                 <Trash2 size={16} />

@@ -18,7 +18,7 @@ public interface LocationUseCase {
     /** Xoá sẽ kéo theo những gì — dùng để hiện hộp xác nhận trước khi xoá cả cây. */
     DeleteImpact getDeleteImpact(Long id, Long callerHospitalId);
 
-    /** Xoá vị trí cùng toàn bộ vị trí con. Biển báo bên trong cũng vào thùng rác cùng cụm; bị từ chối nếu còn sơ đồ tầng. */
+    /** Xoá vị trí cùng toàn bộ vị trí con. Biển báo và sơ đồ tầng bên trong cũng vào thùng rác cùng cụm. */
     void deleteLocationTree(Long id, Long callerHospitalId);
 
     /** Các cụm vị trí trong thùng rác của một viện (SUPER_ADMIN: hospitalId=null → tất cả). */
@@ -29,10 +29,11 @@ public interface LocationUseCase {
     /**
      * @param descendantsByType số vị trí con theo loại, ví dụ "Phòng" → 12
      * @param assetCount        số biển báo sẽ vào thùng rác cùng (cascade, vẫn khôi phục được)
-     * @param blockers          những thứ còn chặn việc xoá; rỗng = xoá được (nay chỉ còn sơ đồ tầng)
+     * @param floorCount        số sơ đồ tầng sẽ vào thùng rác cùng (cascade, vẫn khôi phục được)
+     * @param blockers          những thứ còn chặn việc xoá; rỗng = xoá được
      */
     record DeleteImpact(Long id, String name, int descendantCount, Map<String, Integer> descendantsByType,
-                        int assetCount, List<String> blockers) {
+                        int assetCount, int floorCount, List<String> blockers) {
     }
     List<LocationTreeNode> getLocationTree(Long hospitalId);
 

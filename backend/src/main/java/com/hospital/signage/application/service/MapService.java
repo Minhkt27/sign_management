@@ -2,6 +2,7 @@ package com.hospital.signage.application.service;
 
 import com.hospital.signage.application.port.in.MapUseCase;
 import com.hospital.signage.application.port.out.AssetDatabasePort;
+import com.hospital.signage.application.port.out.FloorTrashItem;
 import com.hospital.signage.application.port.out.LocationDatabasePort;
 import com.hospital.signage.application.port.out.MapDatabasePort;
 import com.hospital.signage.domain.enums.NodeType;
@@ -128,9 +129,11 @@ public class MapService implements MapUseCase {
     public void deleteCampusFloor(Long callerHospitalId) {
         MapFloor campus = mapDatabasePort.findCampusFloor(resolveCampusHospitalId(callerHospitalId))
                 .orElseThrow(() -> new IllegalArgumentException("Chưa có sơ đồ tổng thể"));
-        mapDatabasePort.deleteFloorById(campus.getId());
+        // Xóa mềm (thùng rác): sơ đồ + điểm + đường đi cùng một delete_batch_id để khôi phục nguyên vẹn.
+        UUID batch = UUID.randomUUID();
+        mapDatabasePort.softDeleteFloorsCascade(List.of(campus.getId()), SecurityUtils.getCurrentUserId(), batch);
         mapGraphCache.invalidateAll();
-        log.info("Campus map deleted: id={}", campus.getId());
+        log.info("Campus map moved to trash: id={}", campus.getId());
     }
 
     /**
@@ -155,13 +158,46 @@ public class MapService implements MapUseCase {
         MapFloor existing = mapDatabasePort.findFloorById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Sơ đồ không tồn tại: " + id));
         assertFloorInHospital(existing, callerHospitalId);
-        mapDatabasePort.deleteFloorById(id);
-        // Xoá tầng kéo theo toàn bộ node và edge của nó (ON DELETE CASCADE), nên đồ thị đang
-        // nằm trong cache không còn đúng nữa. Thiếu dòng này, tìm đường vẫn dẫn người dùng đi
-        // qua một tầng đã bị xoá — và vì cache đồ thị không tự hết hạn, sai lệch đó kéo dài
-        // tới tận lần khởi động lại backend.
+        // Xóa mềm (thùng rác): sơ đồ + điểm + đường đi cùng một delete_batch_id để khôi phục
+        // nguyên vẹn. Bản ghi vẫn còn nên đồ thị trong cache không còn đúng — @SQLRestriction ẩn
+        // chúng khỏi mọi truy vấn tìm đường. Thiếu invalidate, tìm đường vẫn dẫn qua tầng đã xóa,
+        // và vì cache không tự hết hạn, sai lệch kéo dài tới lần khởi động lại backend.
+        UUID batch = UUID.randomUUID();
+        mapDatabasePort.softDeleteFloorsCascade(List.of(id), SecurityUtils.getCurrentUserId(), batch);
         mapGraphCache.invalidateAll();
-        log.info("MapFloor deleted: id={}", id);
+        log.info("MapFloor moved to trash: id={}", id);
+    }
+
+    // Thùng rác sơ đồ (xóa mềm) — RLS giới hạn theo viện của người gọi, như restore biển/vị trí.
+
+    @Override
+    public List<FloorTrashItem> getFloorTrash(Long hospitalId) {
+        return mapDatabasePort.findFloorTrash(hospitalId);
+    }
+
+    @Override
+    public long countFloorsInBatch(UUID batchId) {
+        return mapDatabasePort.countFloorsByBatch(batchId);
+    }
+
+    @Override
+    @Transactional
+    public void restoreFloor(Long floorId, Long callerHospitalId) {
+        UUID batch = mapDatabasePort.findDeleteBatchByFloorId(floorId);
+        if (batch == null) {
+            throw new IllegalArgumentException("Không tìm thấy sơ đồ trong thùng rác.");
+        }
+        try {
+            // Khôi phục sơ đồ + điểm + đường đi của cùng batch. Mã vị trí/campus trùng (đã có sơ
+            // đồ mới cho cùng tầng) sẽ ném DataIntegrityViolationException → 409.
+            mapDatabasePort.restoreFloorsByBatch(batch);
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            throw new IllegalStateException(
+                    "Không thể khôi phục: tầng này (hoặc sơ đồ tổng thể) đã có sơ đồ khác. "
+                    + "Hãy xóa sơ đồ đang dùng rồi thử lại.");
+        }
+        mapGraphCache.invalidateAll();
+        log.info("MapFloor batch {} restored from trash", batch);
     }
 
     @Override

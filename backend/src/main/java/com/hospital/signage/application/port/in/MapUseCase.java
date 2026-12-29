@@ -1,5 +1,6 @@
 package com.hospital.signage.application.port.in;
 
+import com.hospital.signage.application.port.out.FloorTrashItem;
 import com.hospital.signage.domain.model.MapEdge;
 import com.hospital.signage.domain.model.MapFloor;
 import com.hospital.signage.domain.model.MapNode;
@@ -20,6 +21,14 @@ public interface MapUseCase {
     void deleteFloor(Long id, Long callerHospitalId);
     MapFloorData getFloorData(Long floorId, Long callerHospitalId);
     List<MapFloorData> getFloorDataBatch(List<Long> floorIds, Long callerHospitalId);
+
+    // Thùng rác sơ đồ (xóa mềm)
+    /** Sơ đồ xóa LẺ trong thùng rác (không gồm sơ đồ xóa kèm cây vị trí). */
+    List<FloorTrashItem> getFloorTrash(Long hospitalId);
+    /** Số sơ đồ tầng đã xóa thuộc một cụm (vị trí) — để hiển thị trong thùng rác. */
+    long countFloorsInBatch(UUID batchId);
+    /** Khôi phục một sơ đồ (kèm điểm/đường đi) từ thùng rác. */
+    void restoreFloor(Long floorId, Long callerHospitalId);
 
     // Campus map
     MapFloor createCampusFloor(MapFloor floor, Long callerHospitalId);

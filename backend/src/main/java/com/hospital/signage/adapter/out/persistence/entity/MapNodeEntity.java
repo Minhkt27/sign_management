@@ -4,6 +4,7 @@ import com.hospital.signage.domain.enums.NodeType;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.SQLRestriction;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.Instant;
@@ -15,6 +16,7 @@ import java.util.UUID;
         @Index(name = "idx_map_nodes_location_id", columnList = "location_id"),
         @Index(name = "idx_map_nodes_asset_id",    columnList = "asset_id")
 })
+@SQLRestriction("deleted_at IS NULL")
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class MapNodeEntity {
 
@@ -54,4 +56,13 @@ public class MapNodeEntity {
     @UpdateTimestamp
     @Column(name = "updated_at")
     private Instant updatedAt;
+
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
+    @Column(name = "deleted_by")
+    private Long deletedBy;
+
+    @Column(name = "delete_batch_id")
+    private UUID deleteBatchId;
 }
