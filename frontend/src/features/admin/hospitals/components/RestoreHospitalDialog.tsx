@@ -85,6 +85,20 @@ export function RestoreHospitalDialog({ open, onOpenChange, hospital, onConfirm 
           </div>
         ) : (
           <div className="space-y-4 py-2">
+            {/*
+              Mồi tên đăng nhập cho trình quản lý mật khẩu: ô type="password" ở dưới khiến trình
+              duyệt tìm một ô text để đổ "username" vào. Ô "gõ mã viện" nằm SAU ô mật khẩu nên
+              không được chọn; nếu thiếu ô mồi này, trình duyệt với tay ra ô tìm kiếm ngoài trang.
+              Đặt ngoài màn hình nhưng giữ kích thước thật để Chrome nhận làm đích.
+            */}
+            <input
+              type="text"
+              name="username"
+              autoComplete="username"
+              tabIndex={-1}
+              aria-hidden="true"
+              style={{ position: 'absolute', left: '-9999px', width: '1rem', height: '1rem', opacity: 0 }}
+            />
             <div className="flex gap-2 rounded-lg bg-red-50 border border-red-200 p-3 text-sm text-red-800">
               <AlertTriangle size={16} className="shrink-0 mt-0.5" />
               <span>
@@ -108,7 +122,7 @@ export function RestoreHospitalDialog({ open, onOpenChange, hospital, onConfirm 
               <label className="text-sm font-medium text-slate-700">Passphrase của gói</label>
               <Input
                 type="password"
-                autoComplete="off"
+                autoComplete="new-password"
                 value={passphrase}
                 onChange={(e) => setPassphrase(e.target.value)}
                 placeholder="Nhập passphrase đã dùng khi sao lưu"
@@ -120,6 +134,8 @@ export function RestoreHospitalDialog({ open, onOpenChange, hospital, onConfirm 
                 Gõ mã viện <code className="text-xs bg-slate-100 px-1 py-0.5 rounded">{hospital?.shortCode}</code> để xác nhận
               </label>
               <Input
+                name="hospital-confirm-code"
+                autoComplete="off"
                 value={confirmCode}
                 onChange={(e) => setConfirmCode(e.target.value)}
                 placeholder="Nhập đúng mã viện"
