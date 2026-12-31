@@ -75,6 +75,10 @@ public class SecurityConfig {
         configuration.setAllowedOrigins(parseAllowedOrigins(allowedOriginsRaw));
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
         configuration.setAllowedHeaders(Arrays.asList("Authorization", "Content-Type", "Cache-Control", "Accept", "X-Requested-With", "ngrok-skip-browser-warning"));
+        // Lộ Content-Disposition để JS phía trình duyệt đọc được tên tệp khi tải (gói sao lưu...).
+        // CORS mặc định giấu mọi header "không an toàn", nên không khai báo thì fetch/axios cross-origin
+        // không thấy được header này và phải đặt tên tệp mặc định.
+        configuration.setExposedHeaders(Arrays.asList("Content-Disposition"));
         configuration.setAllowCredentials(true);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
