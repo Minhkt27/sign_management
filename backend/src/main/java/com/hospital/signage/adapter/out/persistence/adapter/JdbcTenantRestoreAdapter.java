@@ -2,6 +2,7 @@ package com.hospital.signage.adapter.out.persistence.adapter;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hospital.signage.application.port.out.TenantRestorePort;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -26,8 +27,14 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class JdbcTenantRestoreAdapter implements TenantRestorePort {
 
-    /** Xóa con trước cha (ngược thứ tự chèn). */
+    /**
+     * Xóa con trước cha (ngược thứ tự chèn). {@code notifications} đứng đầu và CHỈ bị xóa, không
+     * khôi phục lại (nằm ngoài phạm vi sao lưu theo quyết định): nó tham chiếu
+     * {@code hospitals(id)} (không ON DELETE) nên nếu không xóa trước sẽ chặn việc xóa bản ghi
+     * viện. Thông báo cũ dù sao cũng lỗi thời sau khi khôi phục.
+     */
     private static final List<String> DELETE_ORDER = List.of(
+            "notifications",
             "map_edges", "map_nodes", "map_floors", "maintenance_tickets", "assets",
             "locations", "users", "sign_types", "roles", "hospitals");
 
@@ -78,10 +85,17 @@ public class JdbcTenantRestoreAdapter implements TenantRestorePort {
             jdbc.update("DELETE FROM " + table + " WHERE " + keyColumn + " = ?", hospitalId);
         }
 
-        // 2) Chèn lại từ gói (cha trước con). locations tự tham chiếu → sắp tô-pô trước.
+        // 2) Chèn lại từ gói (cha trước con). Hai bảng tự tham chiếu cần xử lý riêng:
+        //    - locations.parent_id: sắp tô-pô (cây, không chu trình) để cha luôn chèn trước con.
+        //    - map_nodes.linked_campus_node_id: liên kết campus có thể HAI CHIỀU (chu trình), không
+        //      thể sắp thứ tự → chèn với link = NULL rồi UPDATE nối lại sau khi mọi node đã tồn tại.
         Map<String, Integer> inserted = new LinkedHashMap<>();
         for (String table : INSERT_ORDER) {
             List<String> rows = tables.getOrDefault(table, List.of());
+            if ("map_nodes".equals(table)) {
+                inserted.put(table, insertMapNodes(rows));
+                continue;
+            }
             List<String> ordered = "locations".equals(table) ? topoSortLocations(rows, objectMapper) : rows;
             String sql = "INSERT INTO " + table
                     + " SELECT * FROM json_populate_record(NULL::" + table + ", ?::json)";
@@ -100,6 +114,34 @@ public class JdbcTenantRestoreAdapter implements TenantRestorePort {
         }
 
         return new RestoreResult(inserted);
+    }
+
+    /**
+     * Chèn map_nodes theo hai lượt vì {@code linked_campus_node_id} tự tham chiếu và liên kết
+     * campus có thể HAI CHIỀU (chu trình), không thể sắp tô-pô. Lượt 1: chèn mọi node với
+     * {@code linked_campus_node_id = NULL} (FK không bị kiểm). Lượt 2: khi mọi node đã tồn tại,
+     * UPDATE nối lại các liên kết đã lưu. Không thể dùng SET CONSTRAINTS DEFERRED (FK không
+     * khai báo deferrable) hay session_replication_role (app user không phải superuser).
+     */
+    private int insertMapNodes(List<String> rows) {
+        String insertSql = "INSERT INTO map_nodes SELECT * FROM json_populate_record(NULL::map_nodes, ?::json)";
+        String linkSql = "UPDATE map_nodes SET linked_campus_node_id = ? WHERE id = ?";
+        Map<Long, Long> links = new LinkedHashMap<>();
+        for (String rowJson : rows) {
+            try {
+                ObjectNode node = (ObjectNode) objectMapper.readTree(rowJson);
+                JsonNode linkNode = node.get("linked_campus_node_id");
+                if (linkNode != null && !linkNode.isNull()) {
+                    links.put(node.get("id").asLong(), linkNode.asLong());
+                    node.putNull("linked_campus_node_id");
+                }
+                jdbc.update(insertSql, node.toString());
+            } catch (Exception e) {
+                throw new IllegalStateException("Dòng map_nodes trong gói sao lưu không hợp lệ: " + e.getMessage(), e);
+            }
+        }
+        links.forEach((id, linkTo) -> jdbc.update(linkSql, linkTo, id));
+        return rows.size();
     }
 
     /**
