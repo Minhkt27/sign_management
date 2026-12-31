@@ -11,6 +11,9 @@ import { StatCard } from '@/shared/components/StatCard';
 import { Pagination } from '@/shared/components/Pagination';
 import { HospitalTable } from '../components/HospitalTable';
 import { HospitalFormDialog, HospitalFormValues } from '../components/HospitalFormDialog';
+import { BackupHospitalDialog } from '../components/BackupHospitalDialog';
+import { RestoreHospitalDialog } from '../components/RestoreHospitalDialog';
+import { tenantBackupService } from '@/services/tenantBackupService';
 import { getApiError } from '@/shared/helpers/apiError';
 
 const PAGE_SIZE = 10;
@@ -27,6 +30,8 @@ export default function HospitalListPage() {
   );
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<Hospital | null>(null);
+  const [backupItem, setBackupItem] = useState<Hospital | null>(null);
+  const [restoreItem, setRestoreItem] = useState<Hospital | null>(null);
 
   const { data: pagedData } = useQuery({
     queryKey: ['hospitals', page, search],
@@ -63,6 +68,21 @@ export default function HospitalListPage() {
 
   const handleOpenCreate = () => { setEditingItem(null); setIsDialogOpen(true); };
   const handleOpenEdit = (hospital: Hospital) => { setEditingItem(hospital); setIsDialogOpen(true); };
+  const handleOpenBackup = (hospital: Hospital) => setBackupItem(hospital);
+  const handleBackupConfirm = async (passphrase: string) => {
+    if (!backupItem) return;
+    await tenantBackupService.exportHospital(backupItem.id, passphrase);
+    toast.success(`Đã tạo gói sao lưu cho "${backupItem.name}".`);
+  };
+  const handleOpenRestore = (hospital: Hospital) => setRestoreItem(hospital);
+  const handleRestoreConfirm = async (file: File, passphrase: string) => {
+    if (!restoreItem) throw new Error('Chưa chọn bệnh viện.');
+    const summary = await tenantBackupService.restoreHospital(restoreItem.id, file, passphrase);
+    // Khôi phục chạm mọi dữ liệu viện → làm mới mọi query admin đang hiển thị.
+    queryClient.invalidateQueries();
+    toast.success(`Đã khôi phục "${restoreItem.name}".`);
+    return summary;
+  };
   const handleDelete = (hospital: Hospital) => {
     if (window.confirm(`Bạn có chắc chắn muốn xóa bệnh viện "${hospital.name}"?`)) deleteMutation.mutate(hospital.id);
   };
@@ -100,7 +120,7 @@ export default function HospitalListPage() {
           </Button>
         </div>
 
-        <HospitalTable hospitals={hospitals} page={page} pageSize={PAGE_SIZE} search={search} onEdit={handleOpenEdit} onDelete={handleDelete} />
+        <HospitalTable hospitals={hospitals} page={page} pageSize={PAGE_SIZE} search={search} onEdit={handleOpenEdit} onDelete={handleDelete} onBackup={handleOpenBackup} onRestore={handleOpenRestore} />
 
         <Pagination page={page} totalPages={totalPages} totalCount={totalElements} pageSize={PAGE_SIZE} onPageChange={setPage} itemLabel="bệnh viện" />
       </div>
@@ -111,6 +131,20 @@ export default function HospitalListPage() {
         editingItem={editingItem}
         onSubmit={handleSubmit}
         isPending={createMutation.isPending || updateMutation.isPending}
+      />
+
+      <BackupHospitalDialog
+        open={backupItem !== null}
+        onOpenChange={(open) => { if (!open) setBackupItem(null); }}
+        hospital={backupItem}
+        onConfirm={handleBackupConfirm}
+      />
+
+      <RestoreHospitalDialog
+        open={restoreItem !== null}
+        onOpenChange={(open) => { if (!open) setRestoreItem(null); }}
+        hospital={restoreItem}
+        onConfirm={handleRestoreConfirm}
       />
     </div>
   );

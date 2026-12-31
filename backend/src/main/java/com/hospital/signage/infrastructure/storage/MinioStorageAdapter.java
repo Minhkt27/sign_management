@@ -71,6 +71,21 @@ public class MinioStorageAdapter implements FileStoragePort {
     }
 
     @Override
+    public byte[] download(String objectName) throws java.io.IOException {
+        try (GetObjectResponse response = minioClient.getObject(GetObjectArgs.builder()
+                .bucket(bucketName)
+                .object(objectName)
+                .build())) {
+            return response.readAllBytes();
+        } catch (java.io.IOException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new java.io.IOException(
+                    "Could not download object '" + objectName + "' from MinIO: " + e.getMessage(), e);
+        }
+    }
+
+    @Override
     public void delete(String objectName) {
         try {
             minioClient.removeObject(RemoveObjectArgs.builder()
