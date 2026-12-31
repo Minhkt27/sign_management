@@ -64,6 +64,21 @@ export function BackupHospitalDialog({ open, onOpenChange, hospital, onConfirm }
         </DialogHeader>
 
         <div className="space-y-4 py-2">
+          {/*
+            Mồi tên đăng nhập cho trình quản lý mật khẩu. Dialog này chỉ có ô type="password",
+            nên nếu thiếu ô text ẩn này, trình duyệt sẽ đổ "username" (tên tài khoản đang đăng
+            nhập) vào ô text duy nhất đang hiển thị trên trang — chính là ô tìm kiếm bệnh viện —
+            khiến danh sách bị lọc rỗng. Ô này hứng autofill đó rồi bỏ đi. Dùng sr-only (vẫn nằm
+            trong layout) chứ không display:none, vì trình duyệt bỏ qua field display:none.
+          */}
+          <input
+            type="text"
+            name="username"
+            autoComplete="username"
+            tabIndex={-1}
+            aria-hidden="true"
+            className="sr-only"
+          />
           <div className="flex gap-2 rounded-lg bg-amber-50 border border-amber-200 p-3 text-sm text-amber-800">
             <AlertTriangle size={16} className="shrink-0 mt-0.5" />
             <span>

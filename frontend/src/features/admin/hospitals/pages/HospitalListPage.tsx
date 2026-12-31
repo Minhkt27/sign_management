@@ -109,6 +109,11 @@ export default function HospitalListPage() {
           <div className="relative flex-1 max-w-md">
             <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" size={20} />
             <Input
+              type="text"
+              name="hospital-search"
+              autoComplete="off"
+              data-1p-ignore
+              data-lpignore="true"
               placeholder="Tìm mã hoặc tên bệnh viện..."
               value={search}
               onChange={(e) => { setSearch(e.target.value); setPage(0); }}
