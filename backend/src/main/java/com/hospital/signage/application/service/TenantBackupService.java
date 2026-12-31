@@ -64,7 +64,9 @@ public class TenantBackupService implements TenantBackupUseCase {
     private final TenantRestorePort tenantRestorePort;
     private final FileStoragePort fileStoragePort;
     private final com.hospital.signage.application.port.in.HospitalUseCase hospitalUseCase;
-    private final ObjectMapper objectMapper;
+    // ObjectMapper nội bộ: ứng dụng không khai báo bean ObjectMapper; ở đây chỉ dùng để đọc/ghi
+    // manifest + mảng JSON thô, không cần cấu hình riêng nên tự tạo là đủ và an toàn.
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     /** Thư mục server lưu bản chụp an toàn trước khi khôi phục. Rỗng → dùng tmp/sign-backups. */
     @Value("${app.backup.safety-dir:}")

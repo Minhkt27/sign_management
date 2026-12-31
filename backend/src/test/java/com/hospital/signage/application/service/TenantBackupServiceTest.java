@@ -57,8 +57,9 @@ class TenantBackupServiceTest {
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private TenantBackupService service() {
+        // Service tự tạo ObjectMapper nội bộ (app không có bean ObjectMapper) nên không truyền vào.
         return new TenantBackupService(
-                tenantBackupPort, tenantRestorePort, fileStoragePort, hospitalUseCase, objectMapper);
+                tenantBackupPort, tenantRestorePort, fileStoragePort, hospitalUseCase);
     }
 
     private final byte[] imageBytes = "FAKE-PNG-BYTES".getBytes(StandardCharsets.UTF_8);

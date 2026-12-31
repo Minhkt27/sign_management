@@ -42,7 +42,9 @@ public class JdbcTenantRestoreAdapter implements TenantRestorePort {
             "maintenance_tickets", "map_floors", "map_nodes", "map_edges");
 
     private final JdbcTemplate jdbc;
-    private final ObjectMapper objectMapper;
+    // ObjectMapper nội bộ: ứng dụng không khai báo bean ObjectMapper, và ở đây chỉ cần đọc/ghi
+    // JSON thô (không cần module thời gian hay cấu hình riêng) nên tự tạo là đủ và an toàn.
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Override
     public String currentSchemaVersion() {
