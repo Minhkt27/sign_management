@@ -12,7 +12,7 @@ import { hospitalService } from '@/services/hospitalService';
 
 import { Hospital } from '@/shared/types';
 
-type NavItem = { to: string; label: string; icon: React.ElementType; end: boolean; reqAuth: string | string[] };
+type NavItem = { to: string; label: string; icon: React.ElementType; end: boolean; reqAuth: string | string[]; platform?: boolean };
 
 interface SidebarContentProps {
   user: AuthUser | null;
@@ -25,6 +25,58 @@ interface SidebarContentProps {
   onChangePassword: () => void;
   onTwoFactor: () => void;
   onLogout: () => void;
+}
+
+// Một mục menu ở bản mobile (icon + nhãn cạnh nhau). Tách ra để dùng chung cho cả nhóm
+// thao tác-theo-viện lẫn khu nền tảng.
+function renderMobileNavItem(item: NavItem, onNavClick?: () => void) {
+  const Icon = item.icon;
+  return (
+    <NavLink
+      key={item.to}
+      to={item.to}
+      end={item.end}
+      title={item.label}
+      onClick={onNavClick}
+      className={({ isActive }) =>
+        `flex items-center py-2.5 px-3 rounded-xl transition-colors duration-150 gap-3 ${
+          isActive
+            ? 'bg-blue-600 text-white shadow-sm shadow-blue-200'
+            : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
+        }`
+      }
+    >
+      <Icon size={19} className="shrink-0" />
+      <span className="text-base font-semibold whitespace-nowrap">{item.label}</span>
+    </NavLink>
+  );
+}
+
+// Một mục menu ở bản desktop (sidebar thu gọn: icon luôn hiện, nhãn chỉ hiện khi rê chuột).
+function renderDesktopNavItem(item: NavItem) {
+  const Icon = item.icon;
+  return (
+    <NavLink
+      key={item.to}
+      to={item.to}
+      end={item.end}
+      title={item.label}
+      className={({ isActive }) =>
+        `flex items-center py-2.5 rounded-xl transition-colors duration-150 ${
+          isActive
+            ? 'bg-blue-600 text-white shadow-sm shadow-blue-200'
+            : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
+        }`
+      }
+    >
+      <div className="w-10 flex items-center justify-center shrink-0">
+        <Icon size={19} />
+      </div>
+      <div className="max-w-0 opacity-0 overflow-hidden group-hover:max-w-[160px] group-hover:opacity-100 transition-all duration-200 group-hover:delay-150">
+        <span className="text-base font-semibold whitespace-nowrap pr-3">{item.label}</span>
+      </div>
+    </NavLink>
+  );
 }
 
 function SidebarContent({ user, navItems, showHospitalSelector, hospitals, selectedHospitalId, setSelectedHospitalId, onNavClick, onChangePassword, onTwoFactor, onLogout }: SidebarContentProps) {
@@ -82,28 +134,13 @@ function SidebarContent({ user, navItems, showHospitalSelector, hospitals, selec
       )}
 
       <nav className="flex-1 py-2 px-2 space-y-0.5 overflow-y-auto overflow-x-hidden">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          return (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              title={item.label}
-              onClick={onNavClick}
-              className={({ isActive }) =>
-                `flex items-center py-2.5 px-3 rounded-xl transition-colors duration-150 gap-3 ${
-                  isActive
-                    ? 'bg-blue-600 text-white shadow-sm shadow-blue-200'
-                    : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
-                }`
-              }
-            >
-              <Icon size={19} className="shrink-0" />
-              <span className="text-base font-semibold whitespace-nowrap">{item.label}</span>
-            </NavLink>
-          );
-        })}
+        {navItems.filter(i => !i.platform).map((item) => renderMobileNavItem(item, onNavClick))}
+        {navItems.some(i => i.platform) && (
+          <div className="mt-2 pt-2 border-t border-slate-100 space-y-0.5">
+            <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-widest text-slate-400">Nền tảng</p>
+            {navItems.filter(i => i.platform).map((item) => renderMobileNavItem(item, onNavClick))}
+          </div>
+        )}
       </nav>
 
       <div className="py-2 px-2 border-t border-slate-100 shrink-0">
@@ -170,7 +207,8 @@ function AdminLayoutInner() {
     { to: '/admin/tickets', label: 'Phiếu Bảo trì', icon: Ticket, end: false, reqAuth: 'TICKET_VIEW' },
     { to: '/admin/users', label: 'Quản lý Nhân viên', icon: Users, end: false, reqAuth: 'USER_VIEW' },
     { to: '/admin/roles', label: 'Quản lý Nhóm quyền', icon: Shield, end: false, reqAuth: 'ROLE_VIEW' },
-    { to: '/admin/hospitals', label: 'Quản lý Bệnh viện', icon: Building2, end: false, reqAuth: 'HOSPITAL_MANAGE' },
+    // platform: true → mục quản trị cấp nền tảng (không theo viện đang chọn), tách xuống khu riêng.
+    { to: '/admin/hospitals', label: 'Quản lý Bệnh viện', icon: Building2, end: false, reqAuth: 'HOSPITAL_MANAGE', platform: true },
     { to: '/admin/trash', label: 'Thùng rác', icon: Trash2, end: false, reqAuth: ['ASSET_MANAGE', 'MAP_MANAGE'] },
   ];
 
@@ -178,6 +216,10 @@ function AdminLayoutInner() {
   // biển HOẶC vị trí); là chuỗi thì cần đúng quyền đó.
   const navItems = allNavItems.filter(item =>
     Array.isArray(item.reqAuth) ? item.reqAuth.some(a => permissions.includes(a)) : permissions.includes(item.reqAuth));
+
+  // Tách thao tác-theo-viện (nhóm trên, chịu ô chọn viện) khỏi quản trị cấp nền tảng (khu dưới).
+  const operationalNav = navItems.filter(item => !item.platform);
+  const platformNav = navItems.filter(item => item.platform);
 
   const pageTitle = navItems.find(item => location.pathname.startsWith(item.to))?.label ?? 'Bảng điều khiển';
   const showHospitalSelector = isSuperAdmin && !location.pathname.startsWith('/admin/hospitals');
@@ -249,31 +291,16 @@ function AdminLayoutInner() {
         )}
 
         <nav className="flex-1 py-2 px-2 space-y-0.5 overflow-y-auto overflow-x-hidden">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                title={item.label}
-                className={({ isActive }) =>
-                  `flex items-center py-2.5 rounded-xl transition-colors duration-150 ${
-                    isActive
-                      ? 'bg-blue-600 text-white shadow-sm shadow-blue-200'
-                      : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
-                  }`
-                }
-              >
-                <div className="w-10 flex items-center justify-center shrink-0">
-                  <Icon size={19} />
-                </div>
-                <div className="max-w-0 opacity-0 overflow-hidden group-hover:max-w-[160px] group-hover:opacity-100 transition-all duration-200 group-hover:delay-150">
-                  <span className="text-base font-semibold whitespace-nowrap pr-3">{item.label}</span>
-                </div>
-              </NavLink>
-            );
-          })}
+          {operationalNav.map(renderDesktopNavItem)}
+          {platformNav.length > 0 && (
+            <div className="mt-2 pt-2 border-t border-slate-100 space-y-0.5">
+              {/* Nhãn "Nền tảng" chỉ hiện khi sidebar nở ra; lúc thu gọn chỉ còn đường kẻ phân cách. */}
+              <div className="max-w-0 opacity-0 overflow-hidden group-hover:max-w-[160px] group-hover:opacity-100 transition-all duration-200 group-hover:delay-150 pl-[14px]">
+                <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 whitespace-nowrap">Nền tảng</span>
+              </div>
+              {platformNav.map(renderDesktopNavItem)}
+            </div>
+          )}
         </nav>
 
         <div className="py-2 px-2 border-t border-slate-100 shrink-0">
